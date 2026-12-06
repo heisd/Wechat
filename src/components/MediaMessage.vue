@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue';
 import {Image,Mic,FileText} from 'lucide-vue-next';
-import {messageType,typeLabels,type Message} from '../lib/data';
+import {cleanMessageContent,messageType,typeLabels,type Message} from '../lib/data';
 import {findLocalAsset,previewKind,formatBytes,type LocalAssets} from '../lib/media';
 const props=defineProps<{message:Message;assets:LocalAssets}>();
 const type=computed(()=>messageType(props.message));
+const text=computed(()=>cleanMessageContent(props.message.content).trim());
 const asset=computed(()=>findLocalAsset(props.message,props.assets));
 const kind=computed(()=>previewKind(asset.value));
 const failed=ref(false);
+const showExtra=computed(()=>type.value!=='text' && !!text.value && !/^\[(图片|语音|音频|文件|视频|动画表情|音视频通话)\]$/.test(text.value));
 watch(()=>asset.value?.url,()=>failed.value=false);
 </script>
 <template>
- <p v-if="type==='text'">{{message.content}}</p>
+ <p v-if="type==='text'">{{text}}</p>
  <div v-else class="media-card">
   <div class="media-heading"><Image v-if="type==='image'" :size="18"/><Mic v-else-if="type==='audio'" :size="18"/><FileText v-else :size="18"/><b>{{typeLabels[type]}}</b><span>{{message.attachment?.name || message.attachment?.path?.split('/').at(-1) || '未提供附件名称'}}</span></div>
-  <p v-if="message.content && !/^\[(图片|语音|音频|文件)\]$/.test(message.content.trim())">{{message.content}}</p>
+  <p v-if="showExtra">{{text}}</p>
   <a v-if="asset && kind==='image' && type==='image' && !failed" :href="asset.url" target="_blank" rel="noopener" aria-label="查看原图"><img class="media-image" :src="asset.url" :alt="message.attachment?.name || '聊天图片'" loading="lazy" @error="failed=true"/></a>
   <audio v-if="asset && kind==='audio' && type==='audio' && !failed" :src="asset.url" controls preload="none" @error="failed=true">浏览器不支持播放此音频</audio>
   <div class="media-details"><span v-if="message.attachment?.duration!==undefined && type==='audio'">{{message.attachment.duration}} 秒</span><span v-if="asset || message.attachment?.size!==undefined">{{formatBytes(asset?.file.size ?? message.attachment!.size!)}}</span><a v-if="asset" :href="asset.url" :download="asset.file.name">下载附件</a></div>

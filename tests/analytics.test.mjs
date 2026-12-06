@@ -58,6 +58,60 @@ test('local attachment limits and duplicate paths fail before replacing current 
  const large=localFile('large.txt');Object.defineProperty(large,'size',{value:51*1024*1024});assert.throws(()=>createLocalAssets([large]));
  const chunk=localFile('part.txt');Object.defineProperty(chunk,'size',{value:50*1024*1024});assert.throws(()=>createLocalAssets(Array(5).fill(chunk)));assert.throws(()=>createLocalAssets(Array(1001).fill(localFile('a.txt'))));
 });
+test('wechat protocol payloads become placeholders and stay out of the word cloud',()=>{
+ const emoji='[动画表情] <msg><emoji fromusername="wxid_a" tousername="wxid_b" type="2" idbuffer="media_0" md5="6794b656ca1341ff9095d454d3215b79" cdnurl="http://wxapp.tc.qq.com/a?x=1&amp;y=2" aeskey="secret" filekey="file" productid=""></emoji></msg>';
+ const voip='<msg><voipmsg type="VoIPBubbleMsg"><VoIPBubbleMsg><msg><![CDATA[通话时长 00:12]]></msg><room_type>0</room_type><red_dot>0</red_dot><inviteid>1</inviteid><memberid>2</memberid><roomid>9</roomid><roomkey>8</roomkey><duration>12</duration><timestamp>6</timestamp><identity>me</identity><business>1</business><caller>wxid_a</caller></VoIPBubbleMsg></voipmsg></msg>';
+ const image='wxid_friend:\n<msg><img md5="abc" aeskey="k" cdnurl="http://example.com/a&amp;b"/></msg>';
+ const voice='<msg><voicemsg voicelength="1000" aeskey="k" voiceformat="4" length="20"/></msg>';
+ const video='<msg><videomsg playlength="3" aeskey="k" length="10" cdnvideourl="http://example.com/v"/></msg>';
+ const link='<msg><appmsg><type>5</type><title>旅行计划</title><des>一起去看海</des></appmsg></msg>';
+ const records=parseRecords(JSON.stringify([
+  {...base,content:emoji},
+  {...base,content:voip},
+  {...base,content:image},
+  {...base,content:voice},
+  {...base,content:video},
+  {...base,content:link},
+  {...base,content:'周末一起去看展'},
+  {...base,content:'今天的 <b>咖啡</b> 很好喝'},
+ ]),'chat.json');
+ assert.equal(records[0].content,'[动画表情]');
+ assert.equal(records[0].type,'text');
+ assert.equal(records[1].content.includes('<'),false);
+ assert.match(records[1].content,/^\[音视频通话\]/);
+ assert.equal(records[1].content.includes('inviteid'),false);
+ assert.equal(records[1].content.includes('通话时长'),true);
+ assert.equal(records[2].content,'[图片]');
+ assert.equal(records[2].type,'image');
+ assert.equal(records[3].content,'[语音]');
+ assert.equal(records[3].type,'audio');
+ assert.equal(records[4].content,'[视频]');
+ assert.equal(records[4].type,'text');
+ assert.equal(records[5].content.includes('<'),false);
+ assert.equal(records[5].content.includes('旅行计划'),true);
+ assert.equal(records[5].content.includes('一起去看海'),true);
+ assert.equal(records[6].content,'周末一起去看展');
+ assert.equal(records[7].content,'今天的 <b>咖啡</b> 很好喝');
+ const cloud=analyze(records);
+ for (const junk of ['type','msg','inviteid','memberid','voipbubblemsg','amp','roomid','duration','voipmsg','cdata','roomkey','timestamp','identity','business','caller','aeskey','cdnurl','md5','voicemsg','emoji','filekey','red','dot','room']) assert.equal(cloud.words.some(word=>word[0]===junk),false,junk);
+ assert.equal(cloud.words.some(word=>word[0]==='咖啡'),true);
+ assert.equal(cloud.words.some(word=>word[0]==='周末'),true);
+ assert.ok(cloud.characters<80);
+ const dirty=analyze([
+  {sender:'我',timestamp:'2026-11-01T02:00:00.000Z',content:emoji,type:'text'},
+  {sender:'我',timestamp:'2026-11-01T02:01:00.000Z',content:voip,type:'text'},
+  {sender:'我',timestamp:'2026-11-01T02:02:00.000Z',content:'咖啡',type:'text'},
+ ]);
+ assert.equal(dirty.words.some(word=>word[0]==='咖啡'),true);
+ for (const junk of ['inviteid','voipbubblemsg','aeskey','amp','cdata','md5','roomid']) assert.equal(dirty.words.some(word=>word[0]===junk),false,junk);
+ assert.equal(dirty.characters,'[动画表情]'.length+'[音视频通话] 通话时长 00:12'.length+'咖啡'.length);
+});
+test('ordinary words are not removed by the protocol denylist',()=>{
+ const words=analyze([{...base,timestamp:'2026-11-01T02:00:00.000Z',content:'the red room is a business caller type with duration timestamp identity and a guitar amp'}]).words.map(word=>word[0]);
+ for (const kept of ['red','room','business','caller','type','duration','timestamp','identity','amp']) assert.equal(words.includes(kept),true,kept);
+ const leaked=analyze([{...base,timestamp:'2026-11-01T02:00:00.000Z',content:'inviteid roomid voipbubblemsg aeskey cdnurl'}]).words.map(word=>word[0]);
+ assert.deepEqual(leaked,[]);
+});
 test('individual file selection matches a path reference when the browser omits directories',()=>{
  const file=new File(['photo'],'photo.png',{type:'image/png'}),assets=createLocalAssets([file]);
  try{assert.equal(findLocalAsset({...base,content:'[图片]',attachment:{path:'media/photo.png'}},assets).file,file);}finally{releaseLocalAssets(assets);}

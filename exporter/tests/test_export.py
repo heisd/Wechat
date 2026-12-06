@@ -33,6 +33,36 @@ class ExportTest(unittest.TestCase):
         self.assertIn('旅行计划',link['content'])
         self.assertTrue(summary)
 
+    def test_protocol_xml_is_stored_as_a_placeholder(self):
+        emoji = '[动画表情] <msg><emoji fromusername="wxid_a" tousername="wxid_b" type="2" md5="abc" cdnurl="http://wxapp.tc.qq.com/a?x=1&amp;y=2" aeskey="secret" filekey="file"></emoji></msg>'
+        sticker, summary = normalize_row(row('动画表情', emoji), str, 'wxid_me')
+        self.assertTrue(summary)
+        self.assertEqual(sticker['type'], 'text')
+        self.assertEqual(sticker['content'], '[动画表情]')
+        empty, _ = normalize_row(row('动画表情', '[动画表情]'), str, 'wxid_me')
+        self.assertEqual(empty['content'], '[动画表情]')
+        voip = '<msg><voipmsg type="VoIPBubbleMsg"><VoIPBubbleMsg><msg><![CDATA[通话时长 00:12]]></msg><room_type>0</room_type><red_dot>0</red_dot><inviteid>1</inviteid><memberid>2</memberid><roomid>9</roomid><roomkey>8</roomkey><duration>12</duration><timestamp>6</timestamp><identity>me</identity><business>1</business><caller>wxid_a</caller></VoIPBubbleMsg></voipmsg></msg>'
+        call, _ = normalize_row(row('音视频通话', voip), str, 'wxid_me')
+        self.assertNotIn('<', call['content'])
+        self.assertNotIn('inviteid', call['content'])
+        self.assertNotIn('aeskey', call['content'])
+        self.assertTrue(call['content'].startswith('[音视频通话]'))
+        self.assertIn('通话时长', call['content'])
+        video, _ = normalize_row(row('视频', '<msg><videomsg playlength="3" aeskey="k" length="10"/></msg>'), str, 'wxid_me')
+        self.assertEqual(video['content'], '[视频]')
+        self.assertEqual(video['type'], 'text')
+        image, _ = normalize_row(row('图片', 'wxid_friend:\n<msg><img md5="abc" aeskey="k"/></msg>'), str, 'wxid_me')
+        self.assertEqual(image['content'], '[图片]')
+        self.assertEqual(image['type'], 'image')
+        self.assertNotIn('md5', image['content'])
+        voice, _ = normalize_row(row('语音', '<msg><voicemsg voicelength="12500" aeskey="k"/></msg>'), str, 'wxid_me')
+        self.assertEqual(voice['content'], '[语音]')
+        self.assertEqual(voice['attachment']['duration'], 12.5)
+        text, _ = normalize_row(row('文本', '周末见，咖啡很好喝'), str, 'wxid_me')
+        self.assertEqual(text['content'], '周末见，咖啡很好喝')
+        system, _ = normalize_row(row('系统消息', '你撤回了一条消息'), str, 'wxid_me')
+        self.assertEqual(system['content'], '[系统消息] 你撤回了一条消息')
+
     def test_unknown_types_are_preserved_as_explicit_summaries(self):
         video, summary = normalize_row(row('视频','[视频]'),str,'wxid_me')
         self.assertEqual(video['type'],'text')

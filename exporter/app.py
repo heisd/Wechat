@@ -60,8 +60,8 @@ def export_chat(provider, user, name, parent, limit, include_media, cancelled, p
         if cancelled.is_set():
             raise RuntimeError('导出已取消')
         parts = write_parts(messages, folder, name)
-        report = {'status': 'complete', 'name': name, 'version': VERSION, 'message_count': len(messages), 'requested_latest_limit': limit, 'files': parts, 'attachment_count': count, 'attachment_bytes': total_bytes, 'summary_message_count': summaries, 'missing_attachments': missing, 'note': '仅包含电脑本地已有的消息，最多读取所选条数；其他消息类型以文字摘要保留。'}
-        (folder / '导出说明.txt').write_text('拾语导入步骤\n\n1. 回到拾语网页，选择本目录中的一个 JSON 文件。\n2. 点击“关联附件文件夹”，选择本导出目录（保留 media 结构）。\n3. 如有多个 JSON 分卷，请分别导入分析。\n\n导出报告.json 中列出了附件缺失情况；手机中尚未迁移到电脑的消息不会出现在这里。\n视频、表情、链接等暂以文字摘要保留；本地图片可能为压缩图或缩略图。\n', encoding='utf-8')
+        report = {'status': 'complete', 'name': name, 'version': VERSION, 'message_count': len(messages), 'requested_latest_limit': limit, 'files': parts, 'attachment_count': count, 'attachment_bytes': total_bytes, 'summary_message_count': summaries, 'missing_attachments': missing, 'note': '仅包含电脑本地已有的消息，最多读取所选条数；视频、表情、通话等保存为简短占位，不写入微信协议原文。'}
+        (folder / '导出说明.txt').write_text('拾语导入步骤\n\n1. 回到拾语网页，选择本目录中的一个 JSON 文件。\n2. 点击“关联附件文件夹”，选择本导出目录（保留 media 结构）。\n3. 如有多个 JSON 分卷，请分别导入分析。\n\n导出报告.json 中列出了附件缺失情况；手机中尚未迁移到电脑的消息不会出现在这里。\n视频、表情、通话等保存为简短占位文字，不写入微信协议原文；链接卡片保留标题。本地图片可能为压缩图或缩略图。\n', encoding='utf-8')
     except Exception as exc:
         report = {'status': 'incomplete', 'processed_messages': len(messages), 'error': type(exc).__name__, 'note': '任务未完成，此目录不是完整导出结果，请重新导出。'}
         (folder / '导出报告.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
