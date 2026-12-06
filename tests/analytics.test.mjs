@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
+const source=ts.transpileModule(fs.readFileSync(new URL('../src/lib/data.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const {parseRecords,analyze,demoConversation}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+test('JSON aliases, sorting and timezone normalization',()=>{const records=parseRecords(JSON.stringify([{name:'小满',time:'2026-11-01T12:00:00+08:00',text:'你好'},{sender:'我',timestamp:'2026-11-01T10:00:00+08:00',content:'周末见'}]),'chat.json');assert.equal(records[0].sender,'我');assert.equal(records[0].timestamp,'2026-11-01T02:00:00.000Z');});
+test('TXT multiline and Chinese colon',()=>{const r=parseRecords('2026-11-01 10:00:00 我: 第一行\n第二行\n2026-11-01 10:01:00 小满：收到','chat.txt');assert.equal(r.length,2);assert.equal(r[0].content,'第一行\n第二行');});
+test('reject malformed, empty and invalid date records',()=>{for(const input of ['null','[]','[null]','[{"sender":"a","timestamp":"bad","content":"b"}]','[{"sender":"a","timestamp":"2026-11-01","content":{}}]'])assert.throws(()=>parseRecords(input,'chat.json'));});
+test('counts, heatmap, participant shares and Unicode remain consistent',()=>{const r=parseRecords(JSON.stringify([{sender:'我',timestamp:'2026-11-01T10:00:00+08:00',content:'咖啡'},{sender:'小满',timestamp:'2026-11-01T11:00:00+08:00',content:'咖啡见'},{sender:'我',timestamp:'2026-11-02T10:00:00+08:00',content:'周末见'}]),'x.json');const a=analyze(r);assert.equal(a.total,3);assert.equal(a.days,2);assert.equal(a.characters,8);assert.equal(a.participants[0][1],2);assert.equal(a.heat.flat().reduce((a,b)=>a+b,0),3);assert.equal(a.hours.reduce((a,b)=>a+b,0),3);assert.equal(a.words.find(w=>w[0]==='咖啡')[1],2);});
+test('demo is deterministic and empty analytics is safe',()=>{assert.deepEqual(demoConversation(),demoConversation());assert.equal(analyze([]).total,0);assert.equal(analyze([]).peak,0);});
