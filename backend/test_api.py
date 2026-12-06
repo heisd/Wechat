@@ -34,4 +34,33 @@ class APITest(unittest.TestCase):
         response = self.client.post('/api/conversations', content=b' '*(10*1024*1024+1), headers={'Content-Type':'application/json'})
         self.assertEqual(response.status_code,413)
 
+    def test_multimedia_roundtrip_keeps_metadata_without_binary_upload(self):
+        app.dependency_overrides[identity] = lambda: {'id':'verified-user','headers':{}}
+        messages = [
+            {'sender':'我','timestamp':'2026-11-01T10:00:00+08:00','content':'hello'},
+            {'sender':'我','timestamp':'2026-11-01T10:01:00+08:00','type':'image','attachment':{'path':'media/晚霞.jpg'},'extractedText':'公园'},
+            {'sender':'我','timestamp':'2026-11-01T10:02:00+08:00','type':'audio','attachment':{'name':'招呼.mp3','duration':12.5},'transcript':'公园见'},
+            {'sender':'我','timestamp':'2026-11-01T10:03:00+08:00','type':'file','attachment':{'name':'清单.txt','size':32}},
+        ]
+        async def database(method, resource, user, **kwargs):
+            self.assertEqual(kwargs['json']['message_count'],4)
+            return [{'id':'example', **kwargs['json']}]
+        with patch('app.main.database', database):
+            response=self.client.post('/api/conversations',json={'name':'多媒体','messages':messages})
+        self.assertEqual(response.status_code,201)
+        saved=response.json()['messages']
+        self.assertEqual([m['type'] for m in saved],['text','image','audio','file'])
+        self.assertEqual(saved[1]['content'],'[图片]')
+        self.assertEqual(saved[1]['extractedText'],'公园')
+        self.assertEqual(saved[2]['transcript'],'公园见')
+        self.assertEqual(saved[2]['attachment']['duration'],12.5)
+        self.assertEqual(saved[3]['attachment']['size'],32)
+
+    def test_rejects_invalid_media_and_empty_text(self):
+        app.dependency_overrides[identity] = lambda: {'id':'verified-user','headers':{}}
+        for extra in [{'content':' '},{'sender':' '},{'type':'video'},{'attachment':{'path':'../a.jpg'}},{'attachment':{'path':'https://example.com/a'}},{'attachment':{'size':-1}},{'attachment':{'duration':-1}},{'transcript':{}}]:
+            with self.subTest(extra=extra):
+                message={'sender':'我','timestamp':'2026-11-01T10:00:00+08:00','content':'hi',**extra}
+                self.assertEqual(self.client.post('/api/conversations',json={'name':'test','messages':[message]}).status_code,422)
+
 if __name__ == '__main__': unittest.main()

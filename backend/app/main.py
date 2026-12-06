@@ -2,12 +2,13 @@ import os
 import json
 from datetime import datetime
 from uuid import UUID
-from typing import Annotated
+from typing import Annotated, Literal
+import re
 import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 load_dotenv()
 app = FastAPI(title="拾语 API", version="0.1.0")
@@ -46,10 +47,61 @@ async def identity(credentials: Annotated[HTTPAuthorizationCredentials, Depends(
     except httpx.HTTPError:
         raise HTTPException(503, "认证服务暂时不可用")
 
+class Attachment(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    path: str | None = Field(default=None, min_length=1, max_length=1024)
+    mimeType: str | None = Field(default=None, min_length=1, max_length=200)
+    size: int | None = Field(default=None, ge=0, le=9007199254740991, strict=True)
+    duration: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
+
+    @field_validator('name', 'mimeType')
+    @classmethod
+    def nonempty(cls, value):
+        if value is not None and not value.strip():
+            raise ValueError('附件字段不能为空白')
+        return value
+
+    @field_validator('path')
+    @classmethod
+    def local_path(cls, value):
+        if value is None:
+            return value
+        value = value.replace('\\', '/')
+        if value.startswith('./'):
+            value = value[2:]
+        if (not value or value.startswith('/') or re.search(r'[:\x00-\x1f\x7f?#]', value)
+                or any(part in ('', '.', '..') for part in value.split('/'))):
+            raise ValueError('附件必须使用相对路径')
+        return value
+
 class Message(BaseModel):
     sender: str = Field(min_length=1, max_length=200)
     timestamp: datetime
-    content: str = Field(min_length=1, max_length=100000)
+    content: str = Field(default='', max_length=100000)
+    type: Literal['text', 'image', 'audio', 'file'] = 'text'
+    attachment: Attachment | None = None
+    transcript: str | None = Field(default=None, max_length=100000)
+    extractedText: str | None = Field(default=None, max_length=100000)
+
+    @model_validator(mode='before')
+    @classmethod
+    def infer_legacy_type(cls, data):
+        if isinstance(data, dict) and 'type' not in data and isinstance(data.get('content'), str):
+            match = re.fullmatch(r'\[(图片|语音|音频|文件)\](?:\s.*)?', data['content'].strip())
+            if match:
+                data = {**data, 'type': {'图片':'image', '语音':'audio', '音频':'audio', '文件':'file'}[match[1]]}
+        return data
+
+    @model_validator(mode='after')
+    def validate_message(self):
+        self.sender = self.sender.strip()
+        if not self.sender:
+            raise ValueError('发送人不能为空')
+        if not self.content.strip():
+            if self.type == 'text':
+                raise ValueError('文字消息内容不能为空')
+            self.content = '[' + {'image':'图片', 'audio':'语音', 'file':'文件'}[self.type] + ']'
+        return self
 
 class Conversation(BaseModel):
     name: str = Field(min_length=1, max_length=100)

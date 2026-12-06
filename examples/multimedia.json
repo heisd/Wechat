@@ -1,0 +1,28 @@
+[
+  {
+    "sender": "我",
+    "timestamp": "2026-11-01T10:30:00+08:00",
+    "content": "周末去公园，看看这张路线图"
+  },
+  {
+    "sender": "小满",
+    "timestamp": "2026-11-01T10:31:00+08:00",
+    "type": "image",
+    "attachment": {"name": "路线图.jpg", "path": "media/路线图.jpg"},
+    "extractedText": "公园南门，周六上午十点集合"
+  },
+  {
+    "sender": "我",
+    "timestamp": "2026-11-01T10:32:00+08:00",
+    "type": "audio",
+    "attachment": {"name": "周末计划.mp3", "path": "media/周末计划.mp3", "duration": 12.5},
+    "transcript": "好呀，周六一起去公园，我带相机"
+  },
+  {
+    "sender": "小满",
+    "timestamp": "2026-11-01T10:33:00+08:00",
+    "type": "file",
+    "attachment": {"name": "出行清单.txt", "path": "media/出行清单.txt"},
+    "extractedText": "相机、雨伞、充电器，记得带水"
+  }
+]

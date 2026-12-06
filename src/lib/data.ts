@@ -1,5 +1,43 @@
-export interface Message { sender: string; timestamp: string; content: string }
+export type MessageType = 'text' | 'image' | 'audio' | 'file';
+export interface Attachment { name?: string; path?: string; size?: number; mimeType?: string; duration?: number }
+export interface Message { sender: string; timestamp: string; content: string; type?: MessageType; attachment?: Attachment; transcript?: string; extractedText?: string }
 export interface Conversation { id: string; name: string; messages: Message[]; created_at?: string }
+export const typeLabels: Record<MessageType, string> = {text:'文字', image:'图片', audio:'语音', file:'文件'};
+const aliases: Record<string, MessageType> = {text:'text', image:'image', audio:'audio', voice:'audio', file:'file', '文字':'text', '图片':'image', '语音':'audio', '音频':'audio', '文件':'file', '1':'text', '3':'image', '34':'audio'};
+export function messageType(message: Message): MessageType {
+ if (message.type) return message.type;
+ const match = message.content.trim().match(/^\[(图片|语音|音频|文件)\](?:\s.*)?$/);
+ return match ? aliases[match[1]!]! : 'text';
+}
+export function messageText(message: Message): string {
+ const content = message.content.trim();
+ return [messageType(message)==='text' || !/^\[(图片|语音|音频|文件)\](?:\s.*)?$/.test(content) ? content : '', message.transcript, message.extractedText].filter(Boolean).join('\n');
+}
+export function searchableText(message: Message): string {
+ return [message.sender, message.content, typeLabels[messageType(message)], message.attachment?.name, message.attachment?.path, message.transcript, message.extractedText].filter(Boolean).join('\n').toLowerCase();
+}
+// Only relative paths identify local attachments. They are never fetched from the network.
+export function normalizeMediaPath(path: string): string {
+ const normalized = path.replace(/\\/g,'/').replace(/^\.\//,'');
+ if (!normalized || normalized.startsWith('/') || /[:\x00-\x1f\x7f?#]/.test(normalized) || normalized.split('/').some(p=>!p || p==='.' || p==='..')) throw Error('附件路径必须为相对路径，不能包含网址或上级目录');
+ return normalized;
+}
+function parseAttachment(value: unknown): Attachment | undefined {
+ if (value==null) return undefined;
+ if (!value || typeof value!=='object' || Array.isArray(value)) throw Error('attachment 必须是附件对象');
+ const item=value as Record<string,unknown>, result: Attachment={};
+ for (const key of ['name','path','mimeType'] as const) {
+  const v=item[key]; if(v==null)continue;
+  if(typeof v!=='string' || !v.trim() || v.length>(key==='path'?1024:key==='name'?255:200))throw Error('附件名称、路径或 MIME 类型无效');
+  result[key]=key==='path'?normalizeMediaPath(v):v;
+ }
+ for (const key of ['size','duration'] as const) {
+  const v=item[key];if(v==null)continue;
+  if(typeof v!=='number' || !Number.isFinite(v) || v<0 || (key==='size' && (!Number.isSafeInteger(v))))throw Error('附件大小和时长必须是有效的非负数字');
+  result[key]=v;
+ }
+ return result;
+}
 export function parseRecords(text: string, filename: string): Message[] {
  let rows: Message[] = [];
  if (filename.toLowerCase().endsWith('.json')) {
@@ -8,9 +46,22 @@ export function parseRecords(text: string, filename: string): Message[] {
   rows = source.map((m: unknown) => {
    if (!m || typeof m !== 'object') throw new Error('消息必须为对象');
    const item = m as Record<string, unknown>;
-   const sender = item.sender ?? item.name, timestamp = item.timestamp ?? item.time, content = item.content ?? item.text;
+   const sender = item.sender ?? item.name, timestamp = item.timestamp ?? item.time;
+   const rawType=item.type ?? item.msgType;
+   const type=rawType===undefined || !Object.hasOwn(aliases,String(rawType)) ? undefined : aliases[String(rawType)];
+   if(rawType!==undefined && !type)throw Error('暂不支持的消息类型：'+String(rawType));
+   const content=item.content ?? item.text ?? (type && type!=='text' ? '['+typeLabels[type]+']' : undefined);
    if (typeof sender !== 'string' || typeof timestamp !== 'string' || typeof content !== 'string') throw new Error('sender、timestamp、content 必须是文本');
-   return {sender:sender.trim(),timestamp,content};
+   const message: Message={sender:sender.trim(),timestamp,content,type};
+   message.type=messageType(message);
+   if(message.type!=='text' && !content.trim())message.content='['+typeLabels[message.type]+']';
+   message.attachment=parseAttachment(item.attachment);
+   for(const key of ['transcript','extractedText'] as const){
+    const value=item[key];if(value==null)continue;
+    if(typeof value!=='string' || value.length>100000)throw Error('转写或提取正文必须为文本，且最多 100,000 字符');
+    message[key]=value;
+   }
+   return message;
   });
  } else {
   let current: Message | undefined;
@@ -25,27 +76,40 @@ export function parseRecords(text: string, filename: string): Message[] {
  for (const m of rows) {
   if (!m.sender.trim() || m.sender.length > 200 || !m.content.trim() || m.content.length > 100000 || !Number.isFinite(new Date(m.timestamp).getTime())) throw new Error('消息需要有效的发送人、时间和内容；发送人最多 200 字，内容最多 100,000 字符');
   m.timestamp = new Date(m.timestamp).toISOString();
+  m.type=messageType(m);
  }
  return rows.sort((a,b) => new Date(a.timestamp).getTime()-new Date(b.timestamp).getTime());
 }
 export function analyze(messages: Message[]) {
  const daily = new Map<string, number>(); const people = new Map<string, number>(); const hours = Array(24).fill(0) as number[]; const heat = Array.from({length:7},()=>Array(24).fill(0) as number[]); const words = new Map<string, number>();
+ const types: Record<MessageType,number>={text:0,image:0,audio:0,file:0}; let audioSeconds=0,characters=0,derivedCharacters=0;
  const stop = new Set(['我们','你们','这个','那个','今天','什么','一个','就是','可以','不是','没有','真的','觉得','还是','已经','但是','然后','自己','一下','时候','现在','哈哈','好的']);
  for (const m of messages) {
   const d = new Date(m.timestamp); const day = [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
   daily.set(day,(daily.get(day)||0)+1); people.set(m.sender,(people.get(m.sender)||0)+1); hours[d.getHours()]!++; heat[(d.getDay()+6)%7]![d.getHours()]!++;
-  const tokens = [...m.content.matchAll(/[a-zA-Z]{3,}|[\u4e00-\u9fa5]{2,}/g)].flatMap(m => {
+  const type=messageType(m);types[type]++;
+  if(type==='audio')audioSeconds+=m.attachment?.duration||0;
+  const text=messageText(m);characters+=type==='text'?m.content.length:0;
+  derivedCharacters+=(m.transcript?.length||0)+(m.extractedText?.length||0);
+  const tokens = [...text.matchAll(/[a-zA-Z]{3,}|[\u4e00-\u9fa5]{2,}/g)].flatMap(m => {
    if (!/[\u4e00-\u9fa5]/.test(m[0])) return [m[0].toLowerCase()];
    // Chinese bigrams provide a deterministic baseline without external NLP services.
    return Array.from({length:m[0].length-1},(_,i)=>m[0].slice(i,i+2));
   });
   for (const word of tokens) if (!stop.has(word)) words.set(word,(words.get(word)||0)+1);
  }
- return {total:messages.length, days:daily.size, participants:[...people].sort((a,b)=>b[1]-a[1]),daily:[...daily].sort((a,b)=>a[0].localeCompare(b[0])),hours,heat,words:[...words].sort((a,b)=>b[1]-a[1]).slice(0,18),peak:hours.indexOf(Math.max(...hours)),characters:messages.reduce((n,m)=>n+m.content.length,0)};
+ return {total:messages.length, days:daily.size, participants:[...people].sort((a,b)=>b[1]-a[1]),daily:[...daily].sort((a,b)=>a[0].localeCompare(b[0])),hours,heat,words:[...words].sort((a,b)=>b[1]-a[1]).slice(0,18),peak:hours.indexOf(Math.max(...hours)),characters,derivedCharacters,types,audioSeconds};
 }
 export function demoConversation(): Conversation {
  const messages: Message[]=[]; let seed=38; const rand=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
  const texts=['周末一起去看展吧，听说新展览很好看','今天的晚霞好漂亮，分享给你','咖啡店找到了，下次一起去','工作终于完成了，晚上吃什么','记得好好吃饭，早点休息呀','哈哈哈这个也太有趣了','旅行计划安排好了，一起去看海','谢谢你的陪伴，明天见','分享一首喜欢的音乐','周末骑车去公园，天气刚刚好'];
  for(let day=0;day<90;day++) { const count=18+Math.floor(rand()*65); for(let j=0;j<count;j++){ const d=new Date(2026,8,1+day,Math.floor(8+rand()*16),Math.floor(rand()*60)); messages.push({sender:rand()>.46?'我':'小满',timestamp:d.toISOString(),content:texts[Math.floor(rand()*texts.length)]!}); } }
+ for(let i=0;i<messages.length;i+=61){
+  const message=messages[i]!;const type=(['image','audio','file'] as const)[Math.floor(i/61)%3]!;
+  message.type=type;message.content='['+typeLabels[type]+']';
+  message.attachment=type==='image'?{name:'晚霞.jpg'}:type==='audio'?{name:'周末计划.mp3',duration:12}:{name:'旅行清单.txt'};
+  if(type==='audio')message.transcript='周末一起去公园吧，记得带相机。';
+  if(type==='file')message.extractedText='旅行清单：相机、雨伞、充电器。';
+ }
  return {id:'demo',name:'我和小满',messages:messages.sort((a,b)=>a.timestamp.localeCompare(b.timestamp))};
 }
