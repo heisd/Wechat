@@ -18,6 +18,162 @@ MAX_ASSET_BYTES = 50 * 1024 * 1024
 MAX_TOTAL_ASSET_BYTES = 200 * 1024 * 1024
 MAX_ASSETS = 1000
 LABELS = {'image': '[图片]', 'audio': '[语音]', 'file': '[文件]'}
+# Tag and attribute names from WeChat message XML. Balanced spans below are the
+# source of truth; this list only rejects a bare <msg> that is not a payload.
+_PROTOCOL_TAGS = ('msg', 'emoji', 'img', 'voicemsg', 'videomsg', 'video', 'voipmsg', 'voipinvitemsg', 'appmsg', 'sysmsg', 'revokemsg', 'location', 'wcpayinfo')
+_TAG_RE = re.compile(r'</?(' + '|'.join(_PROTOCOL_TAGS) + r')\b[^<>]*?/?>', re.I)
+_SPECIFIC_RE = re.compile(r'<(?:emoji|img|voicemsg|videomsg|video|voipmsg|voipinvitemsg|appmsg|sysmsg|revokemsg|location|wcpayinfo)\b|(?:cdnurl|aeskey|inviteid|roomid|roomkey|voicelength|md5|fromusername)\s*=', re.I)
+_MARKUP_RE = re.compile(r'<!--[\s\S]*?-->|<[^>\n]{0,2000}>')
+_ENTITY_RE = re.compile(r'&(?:amp|lt|gt|quot|apos|nbsp|#\d{1,7}|#x[0-9a-f]{1,6});', re.I)
+_CDATA_RE = re.compile(r'<!\[CDATA\[([\s\S]*?)\]\]>', re.I)
+_LEADING_LABEL_RE = re.compile(r'^(?:\[[^\]\n]{1,30}\]\s*)+')
+
+def strip_markup(text: str) -> str:
+    text = _CDATA_RE.sub(r'\1', text)
+    text = _MARKUP_RE.sub(' ', text)
+    text = _ENTITY_RE.sub(' ', text)
+    return re.sub(r'\s+', ' ', text).strip()
+
+def payload_spans(text: str) -> list[str]:
+    """Outermost WeChat XML documents, ignoring a bare <msg> wrapper with no protocol body."""
+    spans, stack = [], []
+    for match in _TAG_RE.finditer(text):
+        token, name = match.group(0), match.group(1).lower()
+        if token.startswith('</'):
+            while stack:
+                start, open_name = stack.pop()
+                if open_name == name:
+                    if not stack:
+                        spans.append(text[start:match.end()])
+                    break
+        elif token.endswith('/>'):
+            if not stack:
+                spans.append(token)
+        else:
+            stack.append((match.start(), name))
+    kept = [span for span in spans if _SPECIFIC_RE.search(span)]
+    if kept:
+        return kept
+    if _SPECIFIC_RE.search(text):
+        residue = strip_markup(text)
+        if len(text) - len(residue) > 80 and len(text) - len(residue) > 2 * len(residue):
+            return [text]
+    return []
+
+def label_for(payload: str, raw_type=None) -> str:
+    low = payload.lower()
+    raw = str(raw_type) if raw_type is not None else ''
+    if '<emoji' in low or raw in ('动画表情', '表情'):
+        return '[动画表情]'
+    if '<img' in low or raw in ('图片', '图像'):
+        return '[图片]'
+    if '<voicemsg' in low or raw in ('语音', '音频'):
+        return '[语音]'
+    if '<videomsg' in low or re.search(r'<video\b', payload, re.I) or raw == '视频':
+        return '[视频]'
+    if '<voip' in low or raw in ('音视频通话', '通话'):
+        return '[音视频通话]'
+    if '<location' in low or raw == '位置':
+        return '[位置]'
+    if 'wcpayinfo' in low or raw == '红包':
+        return '[红包]'
+    if '<revokemsg' in low:
+        return '[撤回]'
+    if '<sysmsg' in low or raw == '系统消息':
+        return '[系统消息]'
+    if '<appmsg' in low or raw == '文件/链接/卡片':
+        return '[文件/链接/卡片]'
+    if raw.strip():
+        return '[' + raw.strip() + ']'
+    return '[消息]'
+
+def _tag_text(payload: str, tag: str) -> str:
+    match = re.search(rf'<{tag}\b[^>]*>(?:\s*<!\[CDATA\[(.*?)\]\]>|([^<]*))</{tag}>', payload, re.I | re.S)
+    if not match:
+        return ''
+    return (match.group(1) if match.group(1) is not None else match.group(2) or '').strip()
+
+def app_text(payload: str) -> str:
+    parts = []
+    for tag in ('title', 'des'):
+        value = _tag_text(payload, tag)
+        if value and not value.lower().startswith('http') and not re.fullmatch(r'[0-9a-fA-F]{16,}', value) and len(value) <= 500:
+            parts.append(value)
+    return ' '.join(parts)
+
+def chinese_status(payload: str) -> str:
+    text = strip_markup(payload)
+    parts = re.findall(r'[\u4e00-\u9fff][\u4e00-\u9fff0-9:：]{0,20}(?:\s*\d{1,2}:\d{2}(?::\d{2})?)?', text)
+    unique = []
+    for part in parts:
+        part = part.strip()
+        if part and part not in unique:
+            unique.append(part)
+    return ' '.join(unique)[:40].strip()
+
+def _decode_entities(text: str) -> str:
+    def replace(match: re.Match) -> str:
+        body = match.group(1).lower()
+        named = {'amp': '&', 'lt': '<', 'gt': '>', 'quot': '"', 'apos': "'", 'nbsp': ' '}
+        if body in named:
+            return named[body]
+        code = int(body[2:], 16) if body.startswith('#x') else int(body[1:])
+        return chr(code) if 0 < code < 0x110000 else match.group(0)
+    return re.sub(r'&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);', replace, text, flags=re.I)
+
+def clean_message_content(content: str, raw_type=None) -> str:
+    """Replace a WeChat XML/protocol body with a short placeholder. Ordinary text is unchanged."""
+    if not isinstance(content, str):
+        return ''
+    raw = content.strip()
+    if '<' not in raw and not _ENTITY_RE.search(raw):
+        return raw
+    decoded = _decode_entities(raw) if _ENTITY_RE.search(raw) else raw
+    if '<' not in decoded:
+        return raw
+    spans = payload_spans(decoded)
+    if not spans:
+        return raw
+    payload = '\n'.join(spans)
+    label = label_for(payload, raw_type)
+    outside = decoded
+    for span in spans:
+        outside = outside.replace(span, ' ', 1)
+    outside = strip_markup(outside)
+    outside = _LEADING_LABEL_RE.sub('', outside).strip()
+    outside = re.sub(r'^(?:wxid_[\w-]+)\s*[:：]\s*', '', outside).strip()
+    outside = re.sub(r'\s+', ' ', outside).strip()
+    if outside.strip('[]') == label.strip('[]'):
+        outside = ''
+    descriptive = app_text(payload)
+    inner = '' if descriptive else chinese_status(payload).replace(label.strip('[]'), '').strip()
+    human = descriptive or inner
+    pieces, seen = [], set()
+    for piece in (outside, label, human):
+        if piece and piece not in seen:
+            seen.add(piece)
+            pieces.append(piece)
+    return ' '.join(pieces).strip() or label
+
+def present_content(content: str, raw_type, meta: dict, *, summarize: bool) -> str:
+    content = content.strip()
+    title = ' '.join(filter(None, [(meta.get('title') or '').strip(), (meta.get('description') or '').strip()]))
+    detected = _decode_entities(content) if _ENTITY_RE.search(content) else content
+    if payload_spans(detected):
+        cleaned = clean_message_content(content, raw_type)
+        if title and title not in cleaned:
+            return f'{label_for(content, raw_type)} {title}'.strip()
+        return cleaned
+    if not summarize:
+        return content or '[空文字消息]'
+    label = '[' + str(raw_type) + ']'
+    if not content:
+        return label
+    if content == label or content.startswith(label):
+        return content
+    if title:
+        return f'{label} {title}'.strip()
+    return f'{label} {content}'.strip()
 
 def safe_name(value: str, fallback: str = '附件') -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', '_', str(value)).strip(' .')[:120]
@@ -65,11 +221,11 @@ def normalize_row(row: dict, nickname: Callable[[str], str], self_id: str) -> tu
     summary = kind is None
     if summary:
         kind = 'text'
-        content = '[' + str(raw_type) + '] ' + (' '.join(filter(None, [meta.get('title'), meta.get('description')])) if meta else content)
+        content = present_content(content, raw_type, meta, summarize=True)
     elif kind != 'text':
         content = LABELS[kind]
     else:
-        content = content.strip() or '[空文字消息]'
+        content = present_content(content, raw_type, meta, summarize=False)
     if len(content.encode('utf-16-le')) // 2 > 100000:
         raise ValueError('单条消息超过网页的 100,000 字符上限，已停止导出，避免截断正文')
     sender_id = row.get('sender_username') or ''

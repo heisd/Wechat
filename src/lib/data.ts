@@ -9,12 +9,106 @@ export function messageType(message: Message): MessageType {
  const match = message.content.trim().match(/^\[(图片|语音|音频|文件)\](?:\s.*)?$/);
  return match ? aliases[match[1]!]! : 'text';
 }
+const PROTOCOL_TAGS = 'msg|emoji|img|voicemsg|videomsg|video|voipmsg|voipinvitemsg|appmsg|sysmsg|revokemsg|location|wcpayinfo';
+const SPECIFIC_TAG = /<(?:emoji|img|voicemsg|videomsg|video|voipmsg|voipinvitemsg|appmsg|sysmsg|revokemsg|location|wcpayinfo)\b|(?:cdnurl|aeskey|inviteid|roomid|roomkey|voicelength|md5|fromusername)\s*=/i;
+const LEADING_LABEL = /^(?:\[[^\]\n]{1,30}\]\s*)+/;
+const STRUCTURAL_LABEL = /^\[(图片|语音|音频|文件|视频|动画表情|表情|音视频通话|通话|位置|红包|系统消息|撤回|链接|文件\/链接\/卡片)\]\s*/;
+// Unambiguous WeChat field names. Ordinary words that also appear as attributes
+// (type, room, red, caller, …) are not listed; tag stripping removes those.
+const protocolTokens = new Set('voipbubblemsg voipmsg voipinvitemsg inviteid memberid roomid roomkey cdnurl aeskey filekey fromusername tousername idbuffer androidmd5 productid designerid encrypturl externurl thumburl emojiattr voicemsg videomsg appmsg voicelength clientmsgid voiceformat cancelflag endflag forwardflag cdnvideourl cdnthumburl cdnthumbaeskey cdnthumblength playlength attachedtext attachedtextcolor wcpayinfo revokemsg sysmsg s60v3md5 s60v5md5 androidlen externmd5 voiceurl voicemd5 bufid msgtype lensid linkid cdnthumbwidth cdnthumbheight'.split(' '));
+function decodeEntities(text: string): string {
+ return text.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (all, body: string) => {
+  const lower = body.toLowerCase();
+  if (lower === 'amp') return '&';
+  if (lower === 'lt') return '<';
+  if (lower === 'gt') return '>';
+  if (lower === 'quot') return '"';
+  if (lower === 'apos') return "'";
+  if (lower === 'nbsp') return ' ';
+  const code = lower.startsWith('#x') ? Number.parseInt(lower.slice(2), 16) : Number.parseInt(lower.slice(1), 10);
+  return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : all;
+ });
+}
+export function stripMarkup(text: string): string {
+ const decoded = decodeEntities(text).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, '$1').replace(/<!--[\s\S]*?-->/g, ' ');
+ return decoded.replace(/<[^>\n]{0,2000}>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function payloadSpans(text: string): string[] {
+ const re = new RegExp('<\\/?(' + PROTOCOL_TAGS + ')\\b[^<>]*?\\/?>', 'gi');
+ const spans: string[] = [];
+ const stack: {start: number; name: string}[] = [];
+ for (const match of text.matchAll(re)) {
+  const token = match[0], name = match[1]!.toLowerCase();
+  if (token.startsWith('</')) {
+   while (stack.length) {
+    const open = stack.pop()!;
+    if (open.name === name) {
+     if (!stack.length) spans.push(text.slice(open.start, match.index! + token.length));
+     break;
+    }
+   }
+  } else if (token.endsWith('/>')) { if (!stack.length) spans.push(token); }
+  else stack.push({start: match.index!, name});
+ }
+ const kept = spans.filter(span => SPECIFIC_TAG.test(span));
+ if (kept.length) return kept;
+ if (SPECIFIC_TAG.test(text)) {
+  const residue = stripMarkup(text);
+  if (text.length - residue.length > 80 && text.length - residue.length > residue.length * 2) return [text];
+ }
+ return [];
+}
+function labelFor(payload: string): string {
+ const low = payload.toLowerCase();
+ if (low.includes('<emoji')) return '[动画表情]';
+ if (low.includes('<img')) return '[图片]';
+ if (low.includes('<voicemsg')) return '[语音]';
+ if (low.includes('<videomsg') || /<video\b/i.test(payload)) return '[视频]';
+ if (low.includes('<voip')) return '[音视频通话]';
+ if (low.includes('<location')) return '[位置]';
+ if (low.includes('wcpayinfo')) return '[红包]';
+ if (low.includes('<revokemsg')) return '[撤回]';
+ if (low.includes('<sysmsg')) return '[系统消息]';
+ if (low.includes('<appmsg')) return '[文件/链接/卡片]';
+ return '[消息]';
+}
+function tagText(payload: string, tag: string): string {
+ const match = payload.match(new RegExp('<' + tag + '\\b[^>]*>(?:\\s*<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([^<]*))</' + tag + '>', 'i'));
+ return (match?.[1] ?? match?.[2] ?? '').trim();
+}
+function descriptiveText(payload: string): string {
+ return ['title', 'des'].map(tag => tagText(payload, tag)).filter(value => value && !/^https?:/i.test(value) && !/^[0-9a-f]{16,}$/i.test(value) && value.length <= 500).join(' ');
+}
+function chineseStatus(payload: string): string {
+ const parts = stripMarkup(payload).match(/[\u4e00-\u9fff][\u4e00-\u9fff0-9:：]{0,20}(?:\s*\d{1,2}:\d{2}(?::\d{2})?)?/g) ?? [];
+ return [...new Set(parts.map(part => part.trim()).filter(Boolean))].join(' ').slice(0, 40).trim();
+}
+export function cleanMessageContent(content: string): string {
+ const raw = content.trim();
+ if (!raw || (!raw.includes('<') && !/&(?:amp|lt|gt|quot|apos|nbsp|#\d+|#x[\da-f]+);/i.test(raw))) return raw;
+ const decoded = /&(?:lt|gt|amp|quot|apos|nbsp|#\d+|#x[\da-f]+);/i.test(raw) ? decodeEntities(raw) : raw;
+ if (!decoded.includes('<')) return raw;
+ const spans = payloadSpans(decoded);
+ if (!spans.length) return raw;
+ const payload = spans.join('\n');
+ const label = labelFor(payload);
+ let outside = decoded;
+ for (const span of spans) outside = outside.replace(span, ' ');
+ outside = stripMarkup(outside).replace(LEADING_LABEL, '').replace(/^(?:wxid_[\w-]+)\s*[:：]\s*/, '').replace(/\s+/g, ' ').trim();
+ if (outside.replace(/^\[|\]$/g, '') === label.slice(1, -1)) outside = '';
+ const descriptive = descriptiveText(payload);
+ const human = descriptive || chineseStatus(payload).replace(label.slice(1, -1), '').trim();
+ const pieces = [outside, label, human].filter(Boolean);
+ return pieces.filter((piece, index) => piece !== pieces[index - 1]).join(' ') || label;
+}
 export function messageText(message: Message): string {
- const content = message.content.trim();
- return [messageType(message)==='text' || !/^\[(图片|语音|音频|文件)\](?:\s.*)?$/.test(content) ? content : '', message.transcript, message.extractedText].filter(Boolean).join('\n');
+ let cleaned = cleanMessageContent(message.content).trim();
+ if (messageType(message) !== 'text' && /^\[(图片|语音|音频|文件)\](?:\s.*)?$/.test(cleaned)) cleaned = '';
+ else cleaned = cleaned.replace(STRUCTURAL_LABEL, '').trim();
+ return [cleaned, message.transcript, message.extractedText].filter(Boolean).join('\n');
 }
 export function searchableText(message: Message): string {
- return [message.sender, message.content, typeLabels[messageType(message)], message.attachment?.name, message.attachment?.path, message.transcript, message.extractedText].filter(Boolean).join('\n').toLowerCase();
+ return [message.sender, cleanMessageContent(message.content), typeLabels[messageType(message)], message.attachment?.name, message.attachment?.path, message.transcript, message.extractedText].filter(Boolean).join('\n').toLowerCase();
 }
 // Only relative paths identify local attachments. They are never fetched from the network.
 export function normalizeMediaPath(path: string): string {
@@ -74,8 +168,11 @@ export function parseRecords(text: string, filename: string): Message[] {
  if (!rows.length) throw new Error('没有识别到消息，请查看导入窗口中的格式示例');
  if (rows.length > 50000) throw new Error('单次最多导入 50,000 条消息');
  for (const m of rows) {
+  const original = m.content;
+  m.content = cleanMessageContent(original);
   if (!m.sender.trim() || m.sender.length > 200 || !m.content.trim() || m.content.length > 100000 || !Number.isFinite(new Date(m.timestamp).getTime())) throw new Error('消息需要有效的发送人、时间和内容；发送人最多 200 字，内容最多 100,000 字符');
   m.timestamp = new Date(m.timestamp).toISOString();
+  if (m.content !== original && (m.type === 'text' || m.type === undefined) && /^\[(图片|语音|音频|文件)\]$/.test(m.content)) m.type = undefined;
   m.type=messageType(m);
  }
  return rows.sort((a,b) => new Date(a.timestamp).getTime()-new Date(b.timestamp).getTime());
@@ -89,14 +186,14 @@ export function analyze(messages: Message[]) {
   daily.set(day,(daily.get(day)||0)+1); people.set(m.sender,(people.get(m.sender)||0)+1); hours[d.getHours()]!++; heat[(d.getDay()+6)%7]![d.getHours()]!++;
   const type=messageType(m);types[type]++;
   if(type==='audio')audioSeconds+=m.attachment?.duration||0;
-  const text=messageText(m);characters+=type==='text'?m.content.length:0;
+  const visible=cleanMessageContent(m.content);const text=messageText(m);characters+=type==='text'?visible.length:0;
   derivedCharacters+=(m.transcript?.length||0)+(m.extractedText?.length||0);
-  const tokens = [...text.matchAll(/[a-zA-Z]{3,}|[\u4e00-\u9fa5]{2,}/g)].flatMap(m => {
+  const tokens = [...stripMarkup(text).matchAll(/[a-zA-Z]{3,}|[\u4e00-\u9fa5]{2,}/g)].flatMap(m => {
    if (!/[\u4e00-\u9fa5]/.test(m[0])) return [m[0].toLowerCase()];
    // Chinese bigrams provide a deterministic baseline without external NLP services.
    return Array.from({length:m[0].length-1},(_,i)=>m[0].slice(i,i+2));
   });
-  for (const word of tokens) if (!stop.has(word)) words.set(word,(words.get(word)||0)+1);
+  for (const word of tokens) if (!stop.has(word) && !protocolTokens.has(word)) words.set(word,(words.get(word)||0)+1);
  }
  return {total:messages.length, days:daily.size, participants:[...people].sort((a,b)=>b[1]-a[1]),daily:[...daily].sort((a,b)=>a[0].localeCompare(b[0])),hours,heat,words:[...words].sort((a,b)=>b[1]-a[1]).slice(0,18),peak:hours.indexOf(Math.max(...hours)),characters,derivedCharacters,types,audioSeconds};
 }
