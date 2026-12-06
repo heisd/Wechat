@@ -1,0 +1,4 @@
+exporter/
+backend/
+.playwright-mcp/
+public/downloads/*.zip

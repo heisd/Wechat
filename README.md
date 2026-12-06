@@ -50,6 +50,14 @@ JSON 消息增加可选的 `type`：`text`、`image`、`audio`、`file`，其中
 
 附件原文件只在浏览器内使用，不上传云端。云端保存消息类型、附件名称/路径/大小/时长、消息文字及已有转写/正文；刷新、切换记录、退出登录后，原文件需要重新选择。消息存在 JSONB 中，无需修改现有 Supabase 表结构。可用 `examples/multimedia.json` 试用四类消息，附件示例路径需关联自己的文件。
 
+## App 下载入口与二维码
+
+网页侧栏“下载导出助手”和导入弹窗均可进入 `/download` 下载页，支持 Windows / Android 独立发布。二维码在浏览器本地生成，不调用外部二维码服务。
+
+安装包实际发布后，在 `.env.local` 或 Vercel 环境变量中设置 `VITE_APP_WINDOWS_URL`、`VITE_APP_ANDROID_URL`，并可设置对应的 `VITE_APP_WINDOWS_VERSION` / `VITE_APP_ANDROID_VERSION`，然后重启开发服务或重新构建部署。下载链接接受 HTTPS 地址或同站 `/downloads/...` 路径；同站路径会按访问站点的域名生成二维码，确保手机扫描时指向部署站点。本地测试可使用 localhost / 127.0.0.1 的 HTTP 地址，但手机无法访问电脑的 localhost，实际扫码下载请使用手机可访问的 HTTPS 站点。
+
+没有配置真实链接时显示“暂未发布”，不会生成不可用二维码或虚构安装包。Windows 包需在电脑上运行，Android 安装包在微信内可能需要改用系统浏览器下载。Windows 导出助手的源码、构建脚本及使用说明见 [exporter/README.md](exporter/README.md)；真机导出验证与安装包发布完成后再配置正式下载地址。Android 版暂未实现。
+
 ## 分析口径
 
 总消息数、文字字符数、活跃天数、参与者占比、按日趋势、按星期和小时的热力图、关键词频次，以及四类消息数量、已知语音时长、转写/提取正文字符数。多媒体消息计入消息总数，文字字符数仅统计文字消息；关键词使用消息文字和已有转写/正文，排除多媒体占位符和附件名称。中文关键词采用相邻二字片段并过滤部分停用词，不是语义模型；不提供未经证实的情感或关系判断。日期范围会同时影响所有图表，类型、发送人和消息搜索仅影响消息列表。演示数据为固定种子生成的虚构对话，包含三类多媒体示例。
@@ -62,6 +70,22 @@ JSON 消息增加可选的 `type`：`text`、`image`、`audio`、`file`，其中
 4. 在 Vercel 导入同一仓库，框架 Vite，构建 npm run build，输出 dist，设置 VITE_SUPABASE_URL 和 VITE_SUPABASE_ANON_KEY。
 5. 将 Vercel 域名添加到 Supabase Auth URL Configuration，并重新构建前端。
 6. 检查登录、邮件回跳、导入、保存、刷新后打开、删除，以及两个账号之间的数据隔离。
+
+### Vercel + Render + Supabase 的 App 分发
+
+网页与下载页部署在 Vercel；Render 只处理现有 `/api`；Supabase Auth / Postgres 保存账号和聊天，Storage 的独立公开桶 `app-releases` 存放可公开下载的安装包。公开桶中不要放用户聊天或附件。Render 默认文件系统会在重新部署、重启时丢失文件，安装包直接从 Storage 下载，不经过 Render。[Render 磁盘说明](https://render.com/docs/disks)
+
+Windows 精简内测 ZIP 已按 Supabase Free 单文件 **50 MB** 限制构建，构建脚本会检查包大小；读取层只包含数据库和本地媒体所需模块，不捆绑 OCR、界面自动化及视频转换环境。[Supabase 文件限制](https://supabase.com/docs/guides/storage/uploads/file-limits)
+
+正式分发步骤：
+
+1. 对 Windows 内测程序完成真实微信导出及网页导入验证。
+2. 在 Supabase Dashboard 创建 `app-releases` 公开桶，或执行 `supabase/app-releases.sql`。如已有同名桶，先检查其用途与可见性；脚本不会修改已有桶。安装包通过 Dashboard 上传，不向普通用户开放上传策略。
+3. 将 `exporter/dist/shiyu-exporter-windows.zip` 上传至 `windows/0.1.0-preview/shiyu-exporter-windows.zip`。
+4. 复制公开下载链接，例如 `https://YOUR-PROJECT.supabase.co/storage/v1/object/public/app-releases/windows/0.1.0-preview/shiyu-exporter-windows.zip?download=shiyu-exporter-windows.zip`。
+5. 在 Vercel 设置 `VITE_APP_WINDOWS_URL` 为该链接、`VITE_APP_WINDOWS_VERSION=0.1.0-preview`，重新部署后访问 `/download`，检查下载按钮及扫码。Android 地址保持空白，直到 APK 实际发布。[Supabase 下载说明](https://supabase.com/docs/guides/storage/serving/downloads)
+
+本机测试可运行 `exporter/build.ps1 -StageForWebsite` 将 ZIP 放入 `public/downloads/`，再用 `VITE_APP_WINDOWS_URL=/downloads/shiyu-exporter-windows.zip` 启动开发服务。ZIP、Python 环境和打包结果均不进入 Git；Vercel CLI 额外通过 `.vercelignore` 排除这些文件。正式安装包单独上传 Storage，Vercel 构建不依赖安装包文件。
 
 Vercel 重写会把 /api 请求代理到 Render，SPA 路由回退到 index.html。Render 使用 uvicorn 绑定 0.0.0.0:$PORT。生产地址和账号密钥需由实际平台提供，仓库默认未部署。
 

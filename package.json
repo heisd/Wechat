@@ -7,15 +7,17 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/analytics.test.mjs"
+    "test": "node --test tests/analytics.test.mjs tests/downloads.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",
     "lucide-vue-next": "^0.468.0",
+    "qrcode": "^1.5.4",
     "vue": "^3.5.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^5.2.0",
     "typescript": "~5.7.2",
     "vite": "^6.1.0",

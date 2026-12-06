@@ -8,3 +8,8 @@ __pycache__/
 *.pyc
 .vercel/
 .playwright-mcp/
+exporter/.venv/
+exporter/build/
+exporter/dist/
+exporter/*.spec
+public/downloads/*.zip
