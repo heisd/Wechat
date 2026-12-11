@@ -6,7 +6,7 @@ const compilerOptions={compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.Sc
 const segmentUrl='data:text/javascript;base64,'+Buffer.from(ts.transpileModule(fs.readFileSync(new URL('../src/lib/segment.ts',import.meta.url),'utf8'),compilerOptions).outputText).toString('base64');
 const source=ts.transpileModule(fs.readFileSync(new URL('../src/lib/data.ts',import.meta.url),'utf8'),compilerOptions).outputText.replace("from './segment'",'from '+JSON.stringify(segmentUrl));
 const dataUrl='data:text/javascript;base64,'+Buffer.from(source).toString('base64');
-const {parseRecords,analyze,demoConversation,messageType,searchableText}=await import(dataUrl);
+const {parseRecords,analyze,demoConversation,messageType,searchableText,isRecallNotice,analyzeCalls,formatCallDuration,formatCallClock}=await import(dataUrl);
 const mediaSource=ts.transpileModule(fs.readFileSync(new URL('../src/lib/media.ts',import.meta.url),'utf8'),compilerOptions).outputText.replace("from './data'",'from '+JSON.stringify(dataUrl));
 const {createLocalAssets,findLocalAsset,releaseLocalAssets,previewKind,mediaFileName,mediaHint,formatDuration}=await import('data:text/javascript;base64,'+Buffer.from(mediaSource).toString('base64'));
 test('JSON aliases, sorting and timezone normalization',()=>{const records=parseRecords(JSON.stringify([{name:'小满',time:'2026-11-01T12:00:00+08:00',text:'你好'},{sender:'我',timestamp:'2026-11-01T10:00:00+08:00',content:'周末见'}]),'chat.json');assert.equal(records[0].sender,'我');assert.equal(records[0].timestamp,'2026-11-01T02:00:00.000Z');});
@@ -177,6 +177,70 @@ test('ordinary words are not removed by the protocol denylist',()=>{
  for (const kept of ['red','room','business','caller','type','duration','timestamp','identity','amp']) assert.equal(words.includes(kept),true,kept);
  const leaked=analyze([{...base,timestamp:'2026-11-01T02:00:00.000Z',content:'inviteid roomid voipbubblemsg aeskey cdnurl'}]).words.map(word=>word[0]);
  assert.deepEqual(leaked,[]);
+});
+function bubble(status, room, roomType='0'){
+ return `[音视频通话] <voipmsg type="VoIPBubbleMsg"><VoIPBubbleMsg><msg><![CDATA[${status}]]></msg><room_type>${roomType}</room_type><roomid>${room}</roomid><duration>0</duration></VoIPBubbleMsg></voipmsg>`;
+}
+test('recall notices stay out of counts, share and the visible record, including raw XML',()=>{
+ const records=parseRecords(JSON.stringify([
+  {sender:'未知发送人',timestamp:'2026-11-01T12:40:00+08:00',content:'[系统消息] <?xml version="1.0"?><sysmsg type="revokemsg"><revokemsg><content>你撤回了一条消息</content><revoketime>0</revoketime></revokemsg></sysmsg>'},
+  {sender:'我',timestamp:'2026-11-01T12:41:00+08:00',content:'[系统消息] 你撤回了一条消息'},
+  {sender:'小满',timestamp:'2026-11-01T12:42:00+08:00',content:'[系统消息] "小满" 撤回了一条消息'},
+  {sender:'我',timestamp:'2026-11-01T12:43:00+08:00',content:'[系统消息] 以上是打招呼的消息'},
+  {sender:'我',timestamp:'2026-11-01T12:44:00+08:00',content:'我撤回了一条消息然后去吃饭'},
+  {sender:'我',timestamp:'2026-11-01T12:45:00+08:00',content:'周末见'},
+ ]),'chat.json');
+ assert.equal(records.filter(isRecallNotice).length,3);
+ assert.equal(records[0].content.includes('revokemsg'),false);
+ assert.equal(records[0].content.includes('<'),false);
+ const stats=analyze(records);
+ assert.equal(stats.total,3);
+ assert.equal(stats.participants.some(person=>person[0]==='未知发送人'),false);
+ assert.equal(stats.participants.some(person=>person[0]==='小满'),false);
+ assert.equal(stats.words.some(word=>word[0]==='吃饭'),true);
+ assert.equal(stats.words.some(word=>word[0]==='周末'),true);
+ assert.equal(isRecallNotice({sender:'我',timestamp:'2026-11-01T02:00:00.000Z',content:'[系统消息] 消息已发出，但被对方拒收了。'}),false);
+});
+test('calls with the same roomid count once and the longest duration is a single call',()=>{
+ const records=parseRecords(JSON.stringify([
+  {sender:'小满',timestamp:'2026-11-01T10:00:00+08:00',content:bubble('已在其它设备接听','42')},
+  {sender:'我',timestamp:'2026-11-01T10:05:00+08:00',content:bubble('通话时长 01:02:03','42')},
+  {sender:'我',timestamp:'2026-11-01T11:00:00+08:00',content:bubble('通话时长 00:05','7')},
+  {sender:'我',timestamp:'2026-11-01T12:00:00+08:00',content:bubble('已取消','8')},
+  {sender:'小满',timestamp:'2026-11-01T12:10:00+08:00',content:bubble('对方已取消','9')},
+  {sender:'小满',timestamp:'2026-11-01T12:20:00+08:00',content:bubble('通话中断 13:49','11')},
+  {sender:'我',timestamp:'2026-11-01T12:25:00+08:00',content:bubble('通话时长 00:10','5', '1')},
+  {sender:'我',timestamp:'2026-11-01T12:26:00+08:00',content:bubble('通话时长 00:04','5', '1')},
+  {sender:'我',timestamp:'2026-11-01T12:30:00+08:00',content:'[音视频通话] <voipinvitemsg><roomid>0</roomid><duration>1720</duration><voiplocalinfo><duration>1720</duration></voiplocalinfo></voipinvitemsg>'},
+  {sender:'我',timestamp:'2026-11-01T12:31:00+08:00',content:'[音视频通话] <voipinvitemsg><roomid>0</roomid><duration>35</duration></voipinvitemsg>'},
+ ]),'chat.json');
+ const report=analyzeCalls(records);
+ assert.equal(report.total,6);
+ assert.equal(report.folded,2);
+ assert.equal(report.invites,2);
+ assert.equal(report.connected,4);
+ assert.equal(report.unconnected,2);
+ assert.equal(report.placedByMe,1);
+ assert.equal(report.placedByOther,1);
+ assert.equal(report.longestDuration,3723);
+ assert.equal(report.totalDuration,3723+5+829+10);
+ assert.equal(formatCallDuration(report.longestDuration),'1小时2分3秒');
+ assert.equal(formatCallClock(report.longestDuration),'01:02:03');
+ assert.equal(report.video,1);
+ assert.equal(report.voice,5);
+ const kept=records.find(message=>message.call&&message.call.roomId==='42'&&message.call.outcome==='connected');
+ assert.equal(kept.content.includes('roomid'),false);
+ assert.equal(kept.content.includes('通话时长'),true);
+ const again=analyzeCalls(parseRecords(JSON.stringify(records),'cloud.json'));
+ assert.equal(again.total,report.total);
+ assert.equal(again.folded,report.folded);
+ assert.equal(again.longestDuration,3723);
+ assert.equal(again.invites,report.invites);
+ assert.equal(analyzeCalls([{sender:'我',timestamp:'2026-11-01T02:00:00.000Z',content:'对方已取消'}]).total,0);
+ const xmlOnly='<msg><voipmsg type="VoIPBubbleMsg"><VoIPBubbleMsg><msg><![CDATA[通话时长]]></msg><roomid>3</roomid><duration>12</duration></VoIPBubbleMsg></voipmsg></msg>';
+ assert.equal(analyzeCalls([{sender:'我',timestamp:'2026-11-01T02:00:00.000Z',content:xmlOnly}]).longestDuration,12);
+ const disagreed='<msg><voipmsg type="VoIPBubbleMsg"><VoIPBubbleMsg><msg><![CDATA[通话时长 00:12]]></msg><roomid>4</roomid><duration>99</duration></VoIPBubbleMsg></voipmsg></msg>';
+ assert.equal(analyzeCalls([{sender:'我',timestamp:'2026-11-01T02:00:00.000Z',content:disagreed}]).longestDuration,12);
 });
 test('individual file selection matches a path reference when the browser omits directories',()=>{
  const file=new File(['photo'],'photo.png',{type:'image/png'}),assets=createLocalAssets([file]);

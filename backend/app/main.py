@@ -1,5 +1,6 @@
 import os
 import json
+import math
 from datetime import datetime
 from uuid import UUID
 from typing import Annotated, Literal
@@ -74,6 +75,32 @@ class Attachment(BaseModel):
             raise ValueError('附件必须使用相对路径')
         return value
 
+class CallFact(BaseModel):
+    outcome: Literal['connected', 'interrupted', 'answeredElsewhere', 'rejected', 'rejectedElsewhere', 'declined', 'cancelled', 'cancelledByOther', 'missed', 'unanswered', 'busy', 'invite', 'other']
+    durationSeconds: float | None = None
+    roomId: str | None = None
+    roomType: Literal['voice', 'video'] | None = None
+    initiator: Literal['me', 'other'] | None = None
+
+    @field_validator('durationSeconds')
+    @classmethod
+    def duration(cls, value):
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0 or value > 7 * 24 * 3600:
+            raise ValueError('通话时长无效')
+        return value
+
+    @field_validator('roomId')
+    @classmethod
+    def room(cls, value):
+        if value is None:
+            return None
+        value = value.strip()
+        if not value or value == '0' or len(value) > 64 or re.search(r'[^\w.-]', value):
+            raise ValueError('roomid 无效')
+        return value
+
 class Message(BaseModel):
     sender: str = Field(min_length=1, max_length=200)
     timestamp: datetime
@@ -82,6 +109,7 @@ class Message(BaseModel):
     attachment: Attachment | None = None
     transcript: str | None = Field(default=None, max_length=100000)
     extractedText: str | None = Field(default=None, max_length=100000)
+    call: CallFact | None = None
 
     @model_validator(mode='before')
     @classmethod
@@ -135,7 +163,13 @@ async def get_conversation(conversation_id: UUID, user=Depends(identity)):
 
 @app.post("/api/conversations", status_code=201)
 async def create_conversation(body: Conversation, user=Depends(identity)):
-    record = {"user_id": user["id"], "name": body.name, "messages": [m.model_dump(mode="json") for m in body.messages], "message_count": len(body.messages)}
+    messages = []
+    for message in body.messages:
+        item = message.model_dump(mode="json")
+        if item.get("call") is None:
+            item.pop("call", None)
+        messages.append(item)
+    record = {"user_id": user["id"], "name": body.name, "messages": messages, "message_count": len(body.messages)}
     return (await database("POST", "conversations", user, json=record))[0]
 
 @app.delete("/api/conversations/{conversation_id}", status_code=204)

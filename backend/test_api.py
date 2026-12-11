@@ -55,6 +55,27 @@ class APITest(unittest.TestCase):
         self.assertEqual(saved[2]['transcript'],'公园见')
         self.assertEqual(saved[2]['attachment']['duration'],12.5)
         self.assertEqual(saved[3]['attachment']['size'],32)
+        self.assertNotIn('call', saved[0])
+
+    def test_call_summary_roundtrip_keeps_room_and_duration(self):
+        app.dependency_overrides[identity] = lambda: {'id':'verified-user','headers':{}}
+        messages=[
+            {'sender':'我','timestamp':'2026-11-01T10:00:00+08:00','content':'周末见'},
+            {'sender':'我','timestamp':'2026-11-01T10:05:00+08:00','content':'[音视频通话] 通话时长 01:02:03','call':{'outcome':'connected','durationSeconds':3723,'roomId':'42','roomType':'voice','initiator':None}},
+        ]
+        async def database(method, resource, user, **kwargs):
+            return [{'id':'example', **kwargs['json']}]
+        with patch('app.main.database', database):
+            response=self.client.post('/api/conversations',json={'name':'通话','messages':messages})
+        self.assertEqual(response.status_code,201)
+        saved=response.json()['messages']
+        self.assertNotIn('call', saved[0])
+        self.assertEqual(saved[1]['call']['durationSeconds'],3723)
+        self.assertEqual(saved[1]['call']['roomId'],'42')
+        self.assertEqual(saved[1]['call']['outcome'],'connected')
+        for extra in [{'call':{'outcome':'connected','durationSeconds':-1}},{'call':{'outcome':'connected','roomId':'0'}},{'call':{'outcome':'nope'}}]:
+            message={'sender':'我','timestamp':'2026-11-01T10:00:00+08:00','content':'hi',**extra}
+            self.assertEqual(self.client.post('/api/conversations',json={'name':'test','messages':[message]}).status_code,422)
 
     def test_rejects_invalid_media_and_empty_text(self):
         app.dependency_overrides[identity] = lambda: {'id':'verified-user','headers':{}}
