@@ -123,6 +123,44 @@ test('word cloud uses whole words and skips call status and sticker names',()=>{
  for (const kept of ['周末','一起','看展','咖啡','很好喝','吃瓜']) assert.equal(words.includes(kept),true,kept);
  for (const dropped of ['话时','时长','方已','已取','已在','在其','它设','备接','旺柴','擦汗','末一','起去']) assert.equal(words.includes(dropped),false,dropped);
 });
+test('sticker labels and participant names stay out of the cloud unless typed in a sentence',()=>{
+ const people=[
+  {sender:'张良雪小号',timestamp:'2026-11-01T02:00:00.000Z',content:'wxid_zhang:\n[旺柴][擦汗][抓狂]'},
+  {sender:'李泉延',timestamp:'2026-11-01T02:01:00.000Z',content:'张良雪小号:\n[吃瓜]'},
+  {sender:'张良雪小号',timestamp:'2026-11-01T02:02:00.000Z',content:'@李泉延 周末一起去看展'},
+  {sender:'李泉延',timestamp:'2026-11-01T02:03:00.000Z',content:'「张良雪小号：在吗」想你'},
+  {sender:'张良雪小号',timestamp:'2026-11-01T02:04:00.000Z',content:'张良雪小号邀请李泉延加入了群聊'},
+  {sender:'李泉延',timestamp:'2026-11-01T02:05:00.000Z',content:'今天想去吃瓜'},
+ ];
+ const words=analyze(people).words.map(word=>word[0]);
+ for (const kept of ['周末','一起','看展','想你','吃瓜']) assert.equal(words.includes(kept),true,kept);
+ for (const dropped of ['旺柴','擦汗','抓狂','张良雪小号','李泉延','wxid']) assert.equal(words.includes(dropped),false,dropped);
+ const typed=analyze([{sender:'李泉延',timestamp:'2026-11-01T02:06:00.000Z',content:'我喜欢李泉延'}]).words.map(word=>word[0]);
+ assert.equal(typed.includes('李泉延'),true);
+ assert.equal(typed.includes('喜欢'),true);
+ const stickerOnly=analyze([{sender:'李泉延',timestamp:'2026-11-01T02:01:00.000Z',content:'[吃瓜]'}]).words.map(word=>word[0]);
+ const typedSticker=analyze([{sender:'李泉延',timestamp:'2026-11-01T02:05:00.000Z',content:'今天想去吃瓜'}]).words.map(word=>word[0]);
+ assert.equal(stickerOnly.includes('吃瓜'),false);
+ assert.equal(typedSticker.includes('吃瓜'),true);
+ const named=analyze([{sender:'李泉延',timestamp:'2026-11-01T02:08:00.000Z',content:'李泉延'}]).words.map(word=>word[0]);
+ assert.equal(named.includes('李泉延'),true);
+ const sentence=analyze([{sender:'张良雪小号',timestamp:'2026-11-01T02:09:00.000Z',content:'我撤回了一条消息然后去吃饭'}]).words.map(word=>word[0]);
+ assert.equal(sentence.includes('吃饭'),true);
+ const brackets=analyze([{sender:'我',timestamp:'2026-11-01T02:10:00.000Z',content:'价格 < 100，周末见'}]).words.map(word=>word[0]);
+ assert.equal(brackets.includes('周末'),true);
+ const absent=analyze([{sender:'张良雪小号',timestamp:'2026-11-01T02:11:00.000Z',content:'李泉延: 周末见'}],['李泉延']).words.map(word=>word[0]);
+ assert.equal(absent.includes('李泉延'),false);
+ assert.equal(absent.includes('周末'),true);
+ const joined=analyze([{sender:'我',timestamp:'2026-11-01T02:12:00.000Z',content:'李泉延通过扫描二维码加入群聊'}]).words.map(word=>word[0]);
+ assert.equal(joined.includes('李泉延'),false);
+ const shortName=analyze([{sender:'安',timestamp:'2026-11-01T02:13:00.000Z',content:'安: 周末见'}]).words.map(word=>word[0]);
+ assert.equal(shortName.includes('周末'),true);
+ assert.equal(shortName.filter(word=>word==='安').length,0);
+ const long='<msg><emoji desc="擦汗" '+ 'x'.repeat(2100) +'="1"></emoji></msg>';
+ const [sticker]=parseRecords(JSON.stringify([{sender:'张良雪小号',timestamp:'2026-11-01T02:07:00+08:00',content:long}]),'chat.json');
+ assert.equal(sticker.content,'[动画表情]');
+ assert.equal(analyze([sticker]).words.some(word=>word[0]==='擦汗'),false);
+});
 test('voice without a file keeps duration and does not invent a missing filename',()=>{
  const voice={...base,timestamp:'2026-11-01T02:00:00.000Z',type:'audio',content:'[语音]',attachment:{duration:5.228}};
  assert.equal(mediaFileName(voice),'');

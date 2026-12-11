@@ -23,16 +23,41 @@ LABELS = {'image': '[图片]', 'audio': '[语音]', 'file': '[文件]'}
 _PROTOCOL_TAGS = ('msg', 'emoji', 'img', 'voicemsg', 'videomsg', 'video', 'voipmsg', 'voipinvitemsg', 'appmsg', 'sysmsg', 'revokemsg', 'location', 'wcpayinfo')
 _TAG_RE = re.compile(r'</?(' + '|'.join(_PROTOCOL_TAGS) + r')\b[^<>]*?/?>', re.I)
 _SPECIFIC_RE = re.compile(r'<(?:emoji|img|voicemsg|videomsg|video|voipmsg|voipinvitemsg|appmsg|sysmsg|revokemsg|location|wcpayinfo)\b|(?:cdnurl|aeskey|inviteid|roomid|roomkey|voicelength|md5|fromusername)\s*=', re.I)
-_MARKUP_RE = re.compile(r'<!--[\s\S]*?-->|<[^>\n]{0,2000}>')
 _ENTITY_RE = re.compile(r'&(?:amp|lt|gt|quot|apos|nbsp|#\d{1,7}|#x[0-9a-f]{1,6});', re.I)
 _CDATA_RE = re.compile(r'<!\[CDATA\[([\s\S]*?)\]\]>', re.I)
+_COMMENT_RE = re.compile(r'<!--[\s\S]*?-->')
 _LEADING_LABEL_RE = re.compile(r'^(?:\[[^\]\n]{1,30}\]\s*)+')
+_MARKUP_TAGS = frozenset('msg emoji img voicemsg videomsg video voipmsg voipinvitemsg appmsg sysmsg revokemsg location wcpayinfo title des'.split())
 
 def strip_markup(text: str) -> str:
     text = _CDATA_RE.sub(r'\1', text)
-    text = _MARKUP_RE.sub(' ', text)
+    text = _COMMENT_RE.sub(' ', text)
     text = _ENTITY_RE.sub(' ', text)
-    return re.sub(r'\s+', ' ', text).strip()
+    out: list[str] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        if text[index] != '<':
+            out.append(text[index])
+            index += 1
+            continue
+        cursor = index + 1
+        if cursor < length and text[cursor] == '/':
+            cursor += 1
+        start = cursor
+        while cursor < length and (text[cursor].isalnum() or text[cursor] in ':-_'):
+            cursor += 1
+        if text[start:cursor].lower() not in _MARKUP_TAGS:
+            out.append('<')
+            index += 1
+            continue
+        close = text.find('>', cursor)
+        if close < 0:
+            out.append(text[index:])
+            break
+        out.append(' ')
+        index = close + 1
+    return re.sub(r'\s+', ' ', ''.join(out)).strip()
 
 def payload_spans(text: str) -> list[str]:
     """Outermost WeChat XML documents, ignoring a bare <msg> wrapper with no protocol body."""
