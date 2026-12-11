@@ -23,7 +23,7 @@ LABELS = {'image': '[图片]', 'audio': '[语音]', 'file': '[文件]'}
 _PROTOCOL_TAGS = ('msg', 'emoji', 'img', 'voicemsg', 'videomsg', 'video', 'voipmsg', 'voipinvitemsg', 'appmsg', 'sysmsg', 'revokemsg', 'location', 'wcpayinfo')
 _TAG_RE = re.compile(r'</?(' + '|'.join(_PROTOCOL_TAGS) + r')\b[^<>]*?/?>', re.I)
 _SPECIFIC_RE = re.compile(r'<(?:emoji|img|voicemsg|videomsg|video|voipmsg|voipinvitemsg|appmsg|sysmsg|revokemsg|location|wcpayinfo)\b|(?:cdnurl|aeskey|inviteid|roomid|roomkey|voicelength|md5|fromusername)\s*=', re.I)
-_MARKUP_RE = re.compile(r'<!--[\s\S]*?-->|<[^>\n]{0,2000}>')
+_MARKUP_RE = re.compile(r'<!--[\s\S]*?-->|<[^>]*>')
 _ENTITY_RE = re.compile(r'&(?:amp|lt|gt|quot|apos|nbsp|#\d{1,7}|#x[0-9a-f]{1,6});', re.I)
 _CDATA_RE = re.compile(r'<!\[CDATA\[([\s\S]*?)\]\]>', re.I)
 _LEADING_LABEL_RE = re.compile(r'^(?:\[[^\]\n]{1,30}\]\s*)+')

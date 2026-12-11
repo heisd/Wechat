@@ -32,7 +32,7 @@ function decodeEntities(text: string): string {
 }
 export function stripMarkup(text: string): string {
  const decoded = decodeEntities(text).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, '$1').replace(/<!--[\s\S]*?-->/g, ' ');
- return decoded.replace(/<[^>\n]{0,2000}>/g, ' ').replace(/\s+/g, ' ').trim();
+ return decoded.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 function payloadSpans(text: string): string[] {
  const re = new RegExp('<\\/?(' + PROTOCOL_TAGS + ')\\b[^<>]*?\\/?>', 'gi');
@@ -98,11 +98,15 @@ export function cleanMessageContent(content: string): string {
  outside = stripMarkup(outside).replace(LEADING_LABEL, '').replace(/^(?:wxid_[\w-]+)\s*[:：]\s*/, '').replace(/\s+/g, ' ').trim();
  if (outside.replace(/^\[|\]$/g, '') === label.slice(1, -1)) outside = '';
  const descriptive = descriptiveText(payload);
- const human = descriptive || chineseStatus(payload).replace(label.slice(1, -1), '').trim();
+ const human = stickerOnly(descriptive || chineseStatus(payload).replace(label.slice(1, -1), '').trim());
  const pieces = [outside, label, human].filter(Boolean);
  return pieces.filter((piece, index) => piece !== pieces[index - 1]).join(' ') || label;
 }
 const EMOJI_STAMPS = new Set('旺柴 擦汗 吃瓜 社会社会 让我看看 苦涩 裂开 叹气 翻白眼 奸笑 嘿哈 捂脸 机智 皱眉 发呆 撇嘴 得意 流泪 害羞 闭嘴 大哭 尴尬 发怒 调皮 呲牙 惊讶 难过 冷汗 抓狂 偷笑 白眼 傲慢 饥饿 惊恐 流汗 憨笑 奋斗 咒骂 敲打 抠鼻 鼓掌 坏笑 左哼哼 右哼哼 哈欠 鄙视 委屈 快哭了 阴险 亲亲 可怜 飞吻 跳跳 发抖 怄火 转圈 磕头 回头 跳绳 挥手 激动 街舞 献吻 合十 烟花 爆竹 破涕为笑 脸红 失望 无语 天啊 打脸'.split(/\s+/));
+function stickerOnly(text: string): string {
+ const parts = text.split(/\s+/).filter(Boolean);
+ return parts.length && parts.every(part => EMOJI_STAMPS.has(part.replace(/^[\[【]|[\]】]$/g, ''))) ? '' : text;
+}
 function isEmojiStamp(text: string): boolean {
  const compact = text.replace(/\s+/g, '');
  const bare = compact.replace(/^\[([^\[\]\n]{1,12})\]$/, '$1');
@@ -192,16 +196,51 @@ export function parseRecords(text: string, filename: string): Message[] {
  }
  return rows.sort((a,b) => new Date(a.timestamp).getTime()-new Date(b.timestamp).getTime());
 }
+function escapeRegExp(value: string): string {
+ return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+function participantNames(messages: Message[]): string[] {
+ const names = new Set<string>();
+ for (const message of messages) {
+  const name = message.sender.trim();
+  if (name.length >= 2 && name !== '未知发送人') names.add(name);
+ }
+ return [...names].sort((a, b) => b.length - a.length);
+}
+function stripChatLabels(text: string, names: string[]): string {
+ let out = text.replace(/^(?:wxid_[\w-]+)\s*[:：]\s*/, '');
+ for (const name of names) {
+  const escaped = escapeRegExp(name);
+  out = out.replace(new RegExp('^' + escaped + '\\s*[:：]\\s*'), '');
+  out = out.replace(new RegExp('(?:@|＠)' + escaped, 'g'), ' ');
+  out = out.replace(new RegExp('[「“"]\\s*' + escaped + '\\s*[:：]', 'g'), ' ');
+ }
+ return out.replace(/[\[【]([^\[\]【】\n]{1,12})[\]】]/g, (all, inner: string) => EMOJI_STAMPS.has(inner) ? ' ' : all);
+}
+function isSystemNotice(text: string): boolean {
+ return /邀请.+加入了群聊|加入了群聊|修改群名为|撤回了一条消息|拍了拍|你已添加了|以上是打招呼|成为新群主|移出了群聊|开启了群聊邀请确认|分享的二维码加入了群聊/.test(text.replace(/\s+/g, ''));
+}
+function keywordText(message: Message, names: string[]): string {
+ let text = messageText(message);
+ if (!text || isSystemNotice(text)) return '';
+ text = stripChatLabels(text, names).trim();
+ const compact = text.replace(/\s+/g, '');
+ if (!compact || isEmojiStamp(compact) || isSystemOrCallStatus(compact) || names.includes(compact)) return '';
+ const tokens = segmentWords(stripMarkup(text));
+ if (tokens.length && tokens.every(token => EMOJI_STAMPS.has(token))) return '';
+ return text;
+}
 export function analyze(messages: Message[]) {
  const daily = new Map<string, number>(); const people = new Map<string, number>(); const hours = Array(24).fill(0) as number[]; const heat = Array.from({length:7},()=>Array(24).fill(0) as number[]); const words = new Map<string, number>();
  const types: Record<MessageType,number>={text:0,image:0,audio:0,file:0}; let audioSeconds=0,characters=0,derivedCharacters=0;
  const stop = new Set(['我们','你们','这个','那个','今天','什么','一个','就是','可以','不是','没有','真的','觉得','还是','已经','但是','然后','自己','一下','时候','现在','哈哈','好的']);
+ const names = participantNames(messages);
  for (const m of messages) {
   const d = new Date(m.timestamp); const day = [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
   daily.set(day,(daily.get(day)||0)+1); people.set(m.sender,(people.get(m.sender)||0)+1); hours[d.getHours()]!++; heat[(d.getDay()+6)%7]![d.getHours()]!++;
   const type=messageType(m);types[type]++;
   if(type==='audio')audioSeconds+=m.attachment?.duration||0;
-  const visible=cleanMessageContent(m.content);const text=messageText(m);characters+=type==='text'?visible.length:0;
+  const visible=cleanMessageContent(m.content);const text=keywordText(m, names);characters+=type==='text'?visible.length:0;
   derivedCharacters+=(m.transcript?.length||0)+(m.extractedText?.length||0);
   for (const word of segmentWords(stripMarkup(text))) if (!stop.has(word) && !protocolTokens.has(word)) words.set(word,(words.get(word)||0)+1);
  }
