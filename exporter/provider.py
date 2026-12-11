@@ -5,6 +5,7 @@ import importlib.metadata
 import tempfile
 from functools import lru_cache
 from pathlib import Path
+from core import resolve_media_row
 from reader_modules import load_reader_modules
 
 DEPENDENCY_VERSION = '1.3.0.3'
@@ -63,12 +64,27 @@ class WeChatProvider:
         _, MediaDownloader = load_reader_modules()
         loader = MediaDownloader(self.db, save_dir=str(directory), image_key_scan_timeout=10)
         kwargs = {'save_dir': str(directory), 'shard': row.get('shard') or None}
-        if kind == 'image':
-            return loader.download_image(user, row['local_id'], tier='best', **kwargs)
-        if kind == 'audio':
-            return loader.download_voice(user, row['local_id'], to_wav=True, **kwargs)
-        if kind == 'file':
-            return loader.download_file(user, row['local_id'], **kwargs)
+        db = self.db
+        original = db.get_message_row
+        def get_message_row(chat, local_id, local_type=None, shard=None):
+            found = original(chat, local_id, local_type=local_type, shard=shard)
+            if found or local_type is None:
+                return found
+            try:
+                candidates = db.get_message_rows_for_media(chat, local_id)
+            except Exception:
+                return None
+            return resolve_media_row(candidates, local_type, shard)
+        db.get_message_row = get_message_row
+        try:
+            if kind == 'image':
+                return loader.download_image(user, row['local_id'], tier='best', **kwargs)
+            if kind == 'audio':
+                return loader.download_voice(user, row['local_id'], to_wav=True, **kwargs)
+            if kind == 'file':
+                return loader.download_file(user, row['local_id'], **kwargs)
+        finally:
+            db.get_message_row = original
 
     def close(self):
         self.db = None

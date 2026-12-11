@@ -175,6 +175,33 @@ def present_content(content: str, raw_type, meta: dict, *, summarize: bool) -> s
         return f'{label} {title}'.strip()
     return f'{label} {content}'.strip()
 
+def resolve_media_row(rows: list[dict], local_type: int, shard: str | None) -> dict | None:
+    """Pick a media row when WeChat stores a composite local_type.
+
+    The reader looks up an exact code such as 34. WeChat 4.x often stores the
+    same message as high_bits|34, so the exact lookup misses a voice or image
+    that is on disk and the export keeps only the XML duration.
+    """
+    if isinstance(local_type, bool) or not isinstance(local_type, int):
+        return None
+    base = local_type & 0xFFFFFFFF
+    matches = []
+    for row in rows:
+        value = row.get('local_type')
+        if isinstance(value, bool) or not isinstance(value, int) or not row.get('server_id'):
+            continue
+        if (value & 0xFFFFFFFF) == base:
+            matches.append(row)
+    if shard:
+        exact = [row for row in matches if row.get('shard') == shard]
+        if exact:
+            matches = exact
+    if not matches:
+        return None
+    chosen = dict(matches[0])
+    chosen['local_type'] = base
+    return chosen
+
 def safe_name(value: str, fallback: str = '附件') -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', '_', str(value)).strip(' .')[:120]
     if not name or name in ('.', '..'):

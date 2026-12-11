@@ -1,3 +1,4 @@
+import {segmentWords} from './segment';
 export type MessageType = 'text' | 'image' | 'audio' | 'file';
 export interface Attachment { name?: string; path?: string; size?: number; mimeType?: string; duration?: number }
 export interface Message { sender: string; timestamp: string; content: string; type?: MessageType; attachment?: Attachment; transcript?: string; extractedText?: string }
@@ -101,10 +102,24 @@ export function cleanMessageContent(content: string): string {
  const pieces = [outside, label, human].filter(Boolean);
  return pieces.filter((piece, index) => piece !== pieces[index - 1]).join(' ') || label;
 }
+const EMOJI_STAMPS = new Set('旺柴 擦汗 吃瓜 社会社会 让我看看 苦涩 裂开 叹气 翻白眼 奸笑 嘿哈 捂脸 机智 皱眉 发呆 撇嘴 得意 流泪 害羞 闭嘴 大哭 尴尬 发怒 调皮 呲牙 惊讶 难过 冷汗 抓狂 偷笑 白眼 傲慢 饥饿 惊恐 流汗 憨笑 奋斗 咒骂 敲打 抠鼻 鼓掌 坏笑 左哼哼 右哼哼 哈欠 鄙视 委屈 快哭了 阴险 亲亲 可怜 飞吻 跳跳 发抖 怄火 转圈 磕头 回头 跳绳 挥手 激动 街舞 献吻 合十 烟花 爆竹 破涕为笑 脸红 失望 无语 天啊 打脸'.split(/\s+/));
+function isEmojiStamp(text: string): boolean {
+ const compact = text.replace(/\s+/g, '');
+ const bare = compact.replace(/^\[([^\[\]\n]{1,12})\]$/, '$1');
+ return EMOJI_STAMPS.has(bare) && (compact === bare || compact === `[${bare}]`);
+}
+function isSystemOrCallStatus(text: string): boolean {
+ const compact = text.replace(/\s+/g, '').replace(/\d{1,2}:\d{2}(?::\d{2})?/g, '');
+ if (!compact || compact.length > 24) return false;
+ return /通话时长|已在其[它他]设备|对方已取消|对方已拒绝|对方无应答|对方忙线|未接听|已拒绝|已取消|忙线|语音通话|视频通话|通话中断|通话结束|正在通话|已接通/.test(compact);
+}
 export function messageText(message: Message): string {
  let cleaned = cleanMessageContent(message.content).trim();
  if (messageType(message) !== 'text' && /^\[(图片|语音|音频|文件)\](?:\s.*)?$/.test(cleaned)) cleaned = '';
- else cleaned = cleaned.replace(STRUCTURAL_LABEL, '').trim();
+ else {
+  while (STRUCTURAL_LABEL.test(cleaned)) cleaned = cleaned.replace(STRUCTURAL_LABEL, '').trim();
+  if (isSystemOrCallStatus(cleaned) || isEmojiStamp(cleaned)) cleaned = '';
+ }
  return [cleaned, message.transcript, message.extractedText].filter(Boolean).join('\n');
 }
 export function searchableText(message: Message): string {
@@ -188,12 +203,7 @@ export function analyze(messages: Message[]) {
   if(type==='audio')audioSeconds+=m.attachment?.duration||0;
   const visible=cleanMessageContent(m.content);const text=messageText(m);characters+=type==='text'?visible.length:0;
   derivedCharacters+=(m.transcript?.length||0)+(m.extractedText?.length||0);
-  const tokens = [...stripMarkup(text).matchAll(/[a-zA-Z]{3,}|[\u4e00-\u9fa5]{2,}/g)].flatMap(m => {
-   if (!/[\u4e00-\u9fa5]/.test(m[0])) return [m[0].toLowerCase()];
-   // Chinese bigrams provide a deterministic baseline without external NLP services.
-   return Array.from({length:m[0].length-1},(_,i)=>m[0].slice(i,i+2));
-  });
-  for (const word of tokens) if (!stop.has(word) && !protocolTokens.has(word)) words.set(word,(words.get(word)||0)+1);
+  for (const word of segmentWords(stripMarkup(text))) if (!stop.has(word) && !protocolTokens.has(word)) words.set(word,(words.get(word)||0)+1);
  }
  return {total:messages.length, days:daily.size, participants:[...people].sort((a,b)=>b[1]-a[1]),daily:[...daily].sort((a,b)=>a[0].localeCompare(b[0])),hours,heat,words:[...words].sort((a,b)=>b[1]-a[1]).slice(0,18),peak:hours.indexOf(Math.max(...hours)),characters,derivedCharacters,types,audioSeconds};
 }
