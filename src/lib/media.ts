@@ -1,4 +1,4 @@
-import { normalizeMediaPath, type Message } from './data';
+import { messageType, normalizeMediaPath, type Message } from './data';
 
 export interface LocalAsset { file: File; url: string }
 export type LocalAssets = Map<string, LocalAsset>;
@@ -44,3 +44,16 @@ export function previewKind(asset?: LocalAsset): 'image' | 'audio' | undefined {
  return undefined;
 }
 export function formatBytes(size: number): string {return size<1024?size+' B':size<1024*1024?(size/1024).toFixed(1)+' KB':(size/1024/1024).toFixed(1)+' MB';}
+export function mediaFileName(message: Message): string {
+ return message.attachment?.name || message.attachment?.path?.split('/').at(-1) || '';
+}
+export function formatDuration(seconds: number): string {
+ const rounded = Math.round(seconds * 10) / 10;
+ return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+export function mediaHint(message: Message, linked: boolean): string {
+ if (linked) return '';
+ if (message.attachment?.path || message.attachment?.name) return '附件未关联，可选择导出时的本地文件或文件夹；消息仍计入统计。';
+ if (messageType(message) === 'audio') return '本机没有保存这条语音文件，时长仍会计入统计。';
+ return '导出时本机没有这个附件。';
+}

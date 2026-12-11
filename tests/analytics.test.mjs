@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
-const source=ts.transpileModule(fs.readFileSync(new URL('../src/lib/data.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const compilerOptions={compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}};
+const segmentUrl='data:text/javascript;base64,'+Buffer.from(ts.transpileModule(fs.readFileSync(new URL('../src/lib/segment.ts',import.meta.url),'utf8'),compilerOptions).outputText).toString('base64');
+const source=ts.transpileModule(fs.readFileSync(new URL('../src/lib/data.ts',import.meta.url),'utf8'),compilerOptions).outputText.replace("from './segment'",'from '+JSON.stringify(segmentUrl));
 const dataUrl='data:text/javascript;base64,'+Buffer.from(source).toString('base64');
 const {parseRecords,analyze,demoConversation,messageType,searchableText}=await import(dataUrl);
-const mediaSource=ts.transpileModule(fs.readFileSync(new URL('../src/lib/media.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace("'./data'",JSON.stringify(dataUrl));
-const {createLocalAssets,findLocalAsset,releaseLocalAssets,previewKind}=await import('data:text/javascript;base64,'+Buffer.from(mediaSource).toString('base64'));
+const mediaSource=ts.transpileModule(fs.readFileSync(new URL('../src/lib/media.ts',import.meta.url),'utf8'),compilerOptions).outputText.replace("from './data'",'from '+JSON.stringify(dataUrl));
+const {createLocalAssets,findLocalAsset,releaseLocalAssets,previewKind,mediaFileName,mediaHint,formatDuration}=await import('data:text/javascript;base64,'+Buffer.from(mediaSource).toString('base64'));
 test('JSON aliases, sorting and timezone normalization',()=>{const records=parseRecords(JSON.stringify([{name:'小满',time:'2026-11-01T12:00:00+08:00',text:'你好'},{sender:'我',timestamp:'2026-11-01T10:00:00+08:00',content:'周末见'}]),'chat.json');assert.equal(records[0].sender,'我');assert.equal(records[0].timestamp,'2026-11-01T02:00:00.000Z');});
 test('TXT multiline and Chinese colon',()=>{const r=parseRecords('2026-11-01 10:00:00 我: 第一行\n第二行\n2026-11-01 10:01:00 小满：收到','chat.txt');assert.equal(r.length,2);assert.equal(r[0].content,'第一行\n第二行');});
 test('reject malformed, empty and invalid date records',()=>{for(const input of ['null','[]','[null]','[{"sender":"a","timestamp":"bad","content":"b"}]','[{"sender":"a","timestamp":"2026-11-01","content":{}}]'])assert.throws(()=>parseRecords(input,'chat.json'));});
@@ -96,6 +98,8 @@ test('wechat protocol payloads become placeholders and stay out of the word clou
  for (const junk of ['type','msg','inviteid','memberid','voipbubblemsg','amp','roomid','duration','voipmsg','cdata','roomkey','timestamp','identity','business','caller','aeskey','cdnurl','md5','voicemsg','emoji','filekey','red','dot','room']) assert.equal(cloud.words.some(word=>word[0]===junk),false,junk);
  assert.equal(cloud.words.some(word=>word[0]==='咖啡'),true);
  assert.equal(cloud.words.some(word=>word[0]==='周末'),true);
+ assert.equal(cloud.words.some(word=>word[0]==='看展'),true);
+ for (const fragment of ['末一','起去','去看','话时','方已','已取','已在','在其','它设','备接','通话','时长','对方','取消','接听']) assert.equal(cloud.words.some(word=>word[0]===fragment),false,fragment);
  assert.ok(cloud.characters<80);
  const dirty=analyze([
   {sender:'我',timestamp:'2026-11-01T02:00:00.000Z',content:emoji,type:'text'},
@@ -105,6 +109,30 @@ test('wechat protocol payloads become placeholders and stay out of the word clou
  assert.equal(dirty.words.some(word=>word[0]==='咖啡'),true);
  for (const junk of ['inviteid','voipbubblemsg','aeskey','amp','cdata','md5','roomid']) assert.equal(dirty.words.some(word=>word[0]===junk),false,junk);
  assert.equal(dirty.characters,'[动画表情]'.length+'[音视频通话] 通话时长 00:12'.length+'咖啡'.length);
+});
+test('word cloud uses whole words and skips call status and sticker names',()=>{
+ const words=analyze([
+  {...base,timestamp:'2026-11-01T02:00:00.000Z',content:'[音视频通话] 通话时长 00:12'},
+  {...base,timestamp:'2026-11-01T02:01:00.000Z',content:'对方已取消'},
+  {...base,timestamp:'2026-11-01T02:02:00.000Z',content:'已在其它设备接听'},
+  {...base,timestamp:'2026-11-01T02:03:00.000Z',content:'[旺柴]'},
+  {...base,timestamp:'2026-11-01T02:04:00.000Z',content:'擦汗'},
+  {...base,timestamp:'2026-11-01T02:05:00.000Z',content:'周末一起去看展，咖啡很好喝'},
+  {...base,timestamp:'2026-11-01T02:06:00.000Z',content:'今天想去吃瓜'},
+ ]).words.map(word=>word[0]);
+ for (const kept of ['周末','一起','看展','咖啡','很好喝','吃瓜']) assert.equal(words.includes(kept),true,kept);
+ for (const dropped of ['话时','时长','方已','已取','已在','在其','它设','备接','旺柴','擦汗','末一','起去']) assert.equal(words.includes(dropped),false,dropped);
+});
+test('voice without a file keeps duration and does not invent a missing filename',()=>{
+ const voice={...base,timestamp:'2026-11-01T02:00:00.000Z',type:'audio',content:'[语音]',attachment:{duration:5.228}};
+ assert.equal(mediaFileName(voice),'');
+ assert.equal(formatDuration(5.228),'5.2');
+ assert.equal(formatDuration(12.5),'12.5');
+ assert.match(mediaHint(voice,false),/本机没有保存这条语音文件/);
+ const named={...voice,attachment:{duration:5.2,name:'wxid_a_7.wav',path:'media/000007/wxid_a_7.wav'}};
+ assert.equal(mediaFileName(named),'wxid_a_7.wav');
+ assert.match(mediaHint(named,false),/附件未关联/);
+ assert.equal(mediaHint(named,true),'');
 });
 test('ordinary words are not removed by the protocol denylist',()=>{
  const words=analyze([{...base,timestamp:'2026-11-01T02:00:00.000Z',content:'the red room is a business caller type with duration timestamp identity and a guitar amp'}]).words.map(word=>word[0]);

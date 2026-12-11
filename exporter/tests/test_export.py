@@ -4,7 +4,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from core import normalize_row, write_parts, attach_file, safe_name
+from core import normalize_row, write_parts, attach_file, safe_name, resolve_media_row
 from app import export_chat
 
 def row(kind='文本', content='周末见', **extra):
@@ -32,6 +32,17 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(link['type'],'text')
         self.assertIn('旅行计划',link['content'])
         self.assertTrue(summary)
+
+    def test_composite_wechat_types_still_resolve_to_voice_and_image_rows(self):
+        voice = {'local_type': (7 << 32) | 34, 'server_id': 9, 'shard': 'message_1.db', 'local_id': 4}
+        image = {'local_type': (3 << 32) | 3, 'server_id': 8, 'shard': 'message_0.db', 'local_id': 4}
+        text = {'local_type': 1, 'server_id': 1, 'shard': 'message_1.db', 'local_id': 4}
+        resolved = resolve_media_row([text, image, voice], 34, 'message_1.db')
+        self.assertEqual(resolved['local_type'], 34)
+        self.assertEqual(resolved['server_id'], 9)
+        self.assertEqual(resolve_media_row([text, image, voice], 3, None)['shard'], 'message_0.db')
+        self.assertIsNone(resolve_media_row([text], 34, None))
+        self.assertIsNone(resolve_media_row([{'local_type': (7 << 32) | 34, 'server_id': 0, 'shard': 'message_1.db'}], 34, None))
 
     def test_protocol_xml_is_stored_as_a_placeholder(self):
         emoji = '[动画表情] <msg><emoji fromusername="wxid_a" tousername="wxid_b" type="2" md5="abc" cdnurl="http://wxapp.tc.qq.com/a?x=1&amp;y=2" aeskey="secret" filekey="file"></emoji></msg>'

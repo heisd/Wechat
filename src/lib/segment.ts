@@ -1,0 +1,74 @@
+// Chat words for maximum matching. Unknown characters stay together instead of
+// being sliced into overlapping pairs; single-character function words split off.
+const WORDS = `
+周末 今天 明天 昨天 晚上 早上 中午 下午 最近 每天 小时 分钟 以后 之前 刚才 刚刚 马上 现在 时候
+一起 什么 怎么 为什么 可以 没有 不是 就是 还是 已经 觉得 知道 真的 好的 谢谢 不客气 对不起 没关系
+加油 辛苦 注意 记得 忘记 完成 开始 结束 计划 安排 准备 需要 希望 应该 可能 一定 终于 然后 但是 哈哈
+因为 所以 如果 虽然 而且 或者 自己 一下 我们 你们 他们 这个 那个 一个 这里 那里 这样 那样
+吃饭 睡觉 工作 学习 见面 出发 回来 出去 回家 上班 下班 加班 休息 运动 跑步 骑车 走路 开车 坐车
+旅行 旅游 看展 展览 看电影 听音乐 唱歌 跳舞 拍照 分享 发送 收到 回复 开会 打电话 视频
+咖啡 咖啡店 奶茶 早餐 午餐 晚餐 好吃 好喝 很好喝 很好看 好好吃 晚霞 漂亮 好看 可爱 有趣 无聊 吃瓜 旺柴 擦汗
+开心 高兴 难过 生气 喜欢 想你 朋友 家人 爸爸 妈妈 孩子 同事 老板 公司 学校 家里 外面 路上 海边
+公园 天气 音乐 陪伴 看海 旅行计划 听说 下次 找到 好好 早点 明天见 晚安 早安 再见
+雨伞 充电器 清单 相机 接听 其它 其他 设备 对方 取消 拒绝 时长 通话
+`.split(/\s+/).filter(Boolean);
+const SINGLES = new Set('吃看说听想爱笑喝玩买走睡'.split(''));
+const FUNCTION_SINGLES = '的了吧吗呢啊呀哦嗯我你他她它在是有就也都还很太不没要会能把被给和这那个着过得地到来去';
+const dict = new Set<string>(WORDS);
+for (const char of SINGLES) dict.add(char);
+for (const char of FUNCTION_SINGLES) dict.add(char);
+const MAX = 8;
+
+function matchAt(text: string, index: number, forward: boolean): number {
+ const room = forward ? text.length - index : index;
+ const limit = Math.min(MAX, room);
+ for (let size = limit; size > 1; size--) {
+  const slice = forward ? text.slice(index, index + size) : text.slice(index - size, index);
+  if (dict.has(slice)) return size;
+ }
+ return 1;
+}
+function scan(text: string, forward: boolean): string[] {
+ const out: string[] = [];
+ let index = forward ? 0 : text.length;
+ while (forward ? index < text.length : index > 0) {
+  const size = matchAt(text, index, forward);
+  const start = forward ? index : index - size;
+  out.push(text.slice(start, start + size));
+  index += forward ? size : -size;
+ }
+ return forward ? out : out.reverse();
+}
+function mergeUnknown(tokens: string[]): string[] {
+ const out: string[] = [];
+ let pending = '';
+ const flush = () => { if (pending) { out.push(pending); pending = ''; } };
+ for (const token of tokens) {
+  if (token.length === 1 && !dict.has(token)) pending += token;
+  else { flush(); out.push(token); }
+ }
+ flush();
+ return out;
+}
+function score(tokens: string[]): number {
+ let singles = 0, weight = 0;
+ for (const token of tokens) {
+  if (token.length === 1) singles++;
+  weight += token.length * token.length;
+ }
+ return singles * 100 - weight;
+}
+export function segmentChinese(text: string): string[] {
+ const left = mergeUnknown(scan(text, true));
+ const right = mergeUnknown(scan(text, false));
+ return score(left) <= score(right) ? left : right;
+}
+export function segmentWords(text: string): string[] {
+ const words: string[] = [];
+ for (const match of text.matchAll(/[A-Za-z]+|[\u4e00-\u9fff]+/g)) {
+  const token = match[0];
+  if (/[A-Za-z]/.test(token)) { if (token.length >= 3) words.push(token.toLowerCase()); }
+  else for (const word of segmentChinese(token)) if (word.length > 1 || SINGLES.has(word)) words.push(word);
+ }
+ return words;
+}
