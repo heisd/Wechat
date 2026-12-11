@@ -1,7 +1,9 @@
 import {segmentWords} from './segment';
 export type MessageType = 'text' | 'image' | 'audio' | 'file';
+export type CallOutcome = 'connected' | 'interrupted' | 'answeredElsewhere' | 'rejected' | 'rejectedElsewhere' | 'declined' | 'cancelled' | 'cancelledByOther' | 'missed' | 'unanswered' | 'busy' | 'invite' | 'other';
+export interface CallFact { outcome: CallOutcome; durationSeconds: number | null; roomId?: string; roomType?: 'voice' | 'video'; initiator?: 'me' | 'other' }
 export interface Attachment { name?: string; path?: string; size?: number; mimeType?: string; duration?: number }
-export interface Message { sender: string; timestamp: string; content: string; type?: MessageType; attachment?: Attachment; transcript?: string; extractedText?: string }
+export interface Message { sender: string; timestamp: string; content: string; type?: MessageType; attachment?: Attachment; transcript?: string; extractedText?: string; call?: CallFact }
 export interface Conversation { id: string; name: string; messages: Message[]; created_at?: string }
 export const typeLabels: Record<MessageType, string> = {text:'文字', image:'图片', audio:'语音', file:'文件'};
 const aliases: Record<string, MessageType> = {text:'text', image:'image', audio:'audio', voice:'audio', file:'file', '文字':'text', '图片':'image', '语音':'audio', '音频':'audio', '文件':'file', '1':'text', '3':'image', '34':'audio'};
@@ -109,7 +111,7 @@ export function cleanMessageContent(content: string): string {
  const label = labelFor(payload);
  let outside = decoded;
  for (const span of spans) outside = outside.replace(span, ' ');
- outside = stripMarkup(outside).replace(LEADING_LABEL, '').replace(/^(?:wxid_[\w-]+)\s*[:：]\s*/, '').replace(/\s+/g, ' ').trim();
+ outside = stripMarkup(outside).replace(/<\?xml\b[^>]*>/gi, ' ').replace(LEADING_LABEL, '').replace(/^(?:wxid_[\w-]+)\s*[:：]\s*/, '').replace(/\s+/g, ' ').trim();
  if (outside.replace(/^\[|\]$/g, '') === label.slice(1, -1)) outside = '';
  const descriptive = descriptiveText(payload);
  const human = stickerOnly(descriptive || chineseStatus(payload).replace(label.slice(1, -1), '').trim());
@@ -183,6 +185,8 @@ export function parseRecords(text: string, filename: string): Message[] {
    message.type=messageType(message);
    if(message.type!=='text' && !content.trim())message.content='['+typeLabels[message.type]+']';
    message.attachment=parseAttachment(item.attachment);
+   const storedCall=parseStoredCall(item.call);
+   if(storedCall) message.call=storedCall;
    for(const key of ['transcript','extractedText'] as const){
     const value=item[key];if(value==null)continue;
     if(typeof value!=='string' || value.length>100000)throw Error('转写或提取正文必须为文本，且最多 100,000 字符');
@@ -202,6 +206,9 @@ export function parseRecords(text: string, filename: string): Message[] {
  if (rows.length > 50000) throw new Error('单次最多导入 50,000 条消息');
  for (const m of rows) {
   const original = m.content;
+  const call = mergeCall(extractCall(original), m.call);
+  if (call) m.call = call;
+  else delete m.call;
   m.content = cleanMessageContent(original);
   if (!m.sender.trim() || m.sender.length > 200 || !m.content.trim() || m.content.length > 100000 || !Number.isFinite(new Date(m.timestamp).getTime())) throw new Error('消息需要有效的发送人、时间和内容；发送人最多 200 字，内容最多 100,000 字符');
   m.timestamp = new Date(m.timestamp).toISOString();
@@ -243,21 +250,194 @@ function keywordText(message: Message, stripLabels: (text: string) => string): s
  if (!compact || isEmojiStamp(compact) || isSystemOrCallStatus(compact)) return '';
  return text;
 }
+const CALL_OUTCOME_LIST = ['connected','interrupted','answeredElsewhere','rejected','rejectedElsewhere','declined','cancelled','cancelledByOther','missed','unanswered','busy','invite','other'] as const;
+const CALL_OUTCOMES = new Set<string>(CALL_OUTCOME_LIST);
+const COUNTED_OUTCOMES: CallOutcome[] = ['connected','interrupted','answeredElsewhere','rejected','rejectedElsewhere','declined','cancelled','cancelledByOther','missed','unanswered','busy','other'];
+const CONNECTED_OUTCOMES = new Set<CallOutcome>(['connected','interrupted','answeredElsewhere']);
+const OUTCOME_RANK: Record<CallOutcome, number> = {connected:50, interrupted:40, answeredElsewhere:30, rejected:20, rejectedElsewhere:20, declined:20, cancelled:20, cancelledByOther:20, missed:20, unanswered:20, busy:20, other:10, invite:0};
+export const callOutcomeLabels: Record<CallOutcome, string> = {connected:'通话时长', interrupted:'通话中断', answeredElsewhere:'已在其它设备接听', rejected:'对方已拒绝', rejectedElsewhere:'已在其它设备拒绝', declined:'已拒绝', cancelled:'已取消', cancelledByOther:'对方已取消', missed:'对方无应答', unanswered:'未应答', busy:'忙线未接听', invite:'通话邀请', other:'其他结果'};
+const RECALL_BODY = /^(?:你|"[^"\n]{1,80}"|“[^”\n]{1,80}”)\s*撤回了一条消息$/;
+export function isRecallNotice(message: Message): boolean {
+ const raw = message.content ?? '';
+ if (/<revokemsg\b/i.test(raw) || /type\s*=\s*["']revokemsg["']/i.test(raw)) return true;
+ const text = cleanMessageContent(raw).replace(/<\?xml\b[^>]*>/gi, ' ').replace(/\s+/g, ' ').trim();
+ if (/^\[撤回\](?:\s|$)/.test(text)) return true;
+ const body = text.replace(/^(?:\[[^\]\n]{1,30}\]\s*)+/, '').trim();
+ if (/^\[(?:系统消息|撤回)\]/.test(text) && /撤回了一条消息/.test(body) && body.length <= 80) return true;
+ return RECALL_BODY.test(body);
+}
+function parseStoredCall(value: unknown): CallFact | undefined {
+ if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+ const item = value as Record<string, unknown>;
+ if (typeof item.outcome !== 'string' || !CALL_OUTCOMES.has(item.outcome)) return undefined;
+ const fact: CallFact = {outcome: item.outcome as CallOutcome, durationSeconds: null};
+ if (typeof item.durationSeconds === 'number' && Number.isFinite(item.durationSeconds) && item.durationSeconds >= 0 && item.durationSeconds <= 7 * 24 * 3600) fact.durationSeconds = item.durationSeconds;
+ if (typeof item.roomId === 'string') {
+  const roomId = item.roomId.trim();
+  if (roomId && roomId !== '0' && roomId.length <= 64 && /^[\w.-]+$/.test(roomId)) fact.roomId = roomId;
+ }
+ if (item.roomType === 'voice' || item.roomType === 'video') fact.roomType = item.roomType;
+ if (item.initiator === 'me' || item.initiator === 'other') fact.initiator = item.initiator;
+ return fact;
+}
+function mergeCall(extracted: CallFact | null, stored?: CallFact): CallFact | undefined {
+ if (!extracted && !stored) return undefined;
+ if (!extracted) return stored;
+ if (!stored) return extracted;
+ const merged: CallFact = {outcome: extracted.outcome === 'other' && stored.outcome !== 'other' ? stored.outcome : extracted.outcome, durationSeconds: extracted.durationSeconds ?? stored.durationSeconds};
+ const roomId = extracted.roomId || stored.roomId;
+ const roomType = extracted.roomType || stored.roomType;
+ const initiator = extracted.initiator || stored.initiator;
+ if (roomId) merged.roomId = roomId;
+ if (roomType) merged.roomType = roomType;
+ if (initiator) merged.initiator = initiator;
+ return merged;
+}
+function callStatusText(content: string): string {
+ const msg = tagText(content, 'msg');
+ if (msg && /[\u4e00-\u9fff]/.test(msg)) return msg.trim();
+ return cleanMessageContent(content).replace(/^(?:\[[^\]\n]{1,30}\]\s*)+/, '').trim();
+}
+function classifyCallStatus(status: string): {outcome: CallOutcome; initiator?: 'me' | 'other'} | null {
+ const compact = status.replace(/\s+/g, '');
+ if (!compact) return null;
+ if (compact.includes('通话时长')) return {outcome:'connected'};
+ if (compact.includes('通话中断')) return {outcome:'interrupted'};
+ if (/已在其[它他]设备接听/.test(compact)) return {outcome:'answeredElsewhere'};
+ if (/已在其[它他]设备拒绝/.test(compact)) return {outcome:'rejectedElsewhere'};
+ if (compact.includes('对方已拒绝')) return {outcome:'rejected', initiator:'me'};
+ if (compact.includes('对方已取消')) return {outcome:'cancelledByOther', initiator:'other'};
+ if (compact.includes('对方无应答') || compact.includes('对方无响应')) return {outcome:'missed', initiator:'me'};
+ if (compact.includes('忙线')) return {outcome:'busy'};
+ if (compact.includes('未应答') || compact.includes('无应答')) return {outcome:'unanswered'};
+ if (compact.includes('已拒绝')) return {outcome:'declined', initiator:'other'};
+ if (compact.includes('已取消')) return {outcome:'cancelled', initiator:'me'};
+ return null;
+}
+function clockSeconds(status: string): number | null {
+ const match = status.match(/(?:通话时长|通话中断)\s*(\d{1,3}):(\d{2})(?::(\d{2}))?/);
+ if (!match) return null;
+ const hours = match[3] == null ? 0 : Number(match[1]);
+ const minutes = match[3] == null ? Number(match[1]) : Number(match[2]);
+ const seconds = match[3] == null ? Number(match[2]) : Number(match[3]);
+ if ([hours, minutes, seconds].some(part => !Number.isInteger(part) || part < 0 || (part !== hours && part > 59))) return null;
+ const total = hours * 3600 + minutes * 60 + seconds;
+ return total <= 7 * 24 * 3600 ? total : null;
+}
+function roomIdOf(content: string): string | undefined {
+ const roomId = (tagText(content, 'roomid') || content.match(/\broomid\s*=\s*"([^"]+)"/i)?.[1] || '').trim();
+ return roomId && roomId !== '0' && roomId.length <= 64 && /^[\w.-]+$/.test(roomId) ? roomId : undefined;
+}
+function roomTypeOf(content: string): 'voice' | 'video' | undefined {
+ const value = tagText(content, 'room_type') || tagText(content, 'roomtype');
+ if (value === '0') return 'voice';
+ if (value === '1') return 'video';
+ return undefined;
+}
+function positiveXmlDuration(content: string): number | null {
+ const value = Number(tagText(content, 'duration'));
+ return Number.isFinite(value) && value > 0 && value <= 7 * 24 * 3600 ? value : null;
+}
+function finishCall(classified: {outcome: CallOutcome; initiator?: 'me' | 'other'}, raw: string, status: string): CallFact {
+ const fact: CallFact = {outcome: classified.outcome, durationSeconds: null};
+ if (classified.initiator) fact.initiator = classified.initiator;
+ const roomId = roomIdOf(raw);
+ const roomType = roomTypeOf(raw);
+ if (roomId) fact.roomId = roomId;
+ if (roomType) fact.roomType = roomType;
+ if (classified.outcome === 'connected' || classified.outcome === 'interrupted') fact.durationSeconds = clockSeconds(status) ?? positiveXmlDuration(raw);
+ return fact;
+}
+export function extractCall(content: string): CallFact | null {
+ const raw = content.trim();
+ if (!raw) return null;
+ if (/<voipinvitemsg\b/i.test(raw) && !/<voipmsg\b/i.test(raw)) return {outcome:'invite', durationSeconds:null};
+ if (!/<voipmsg\b/i.test(raw) && !/^\s*\[(?:音视频通话|通话)\]/.test(raw)) return null;
+ const status = callStatusText(raw);
+ const classified = classifyCallStatus(status);
+ if (!classified) return /<voipmsg\b/i.test(raw) ? finishCall({outcome:'other'}, raw, status) : null;
+ return finishCall(classified, raw, status);
+}
+export interface CallReport {
+ total: number; connected: number; unconnected: number; invites: number; folded: number; resultRecords: number;
+ outcomes: {outcome: CallOutcome; label: string; count: number; group: 'connected' | 'unconnected'}[];
+ placedByMe: number; placedByOther: number; placerUnknown: number;
+ durationCount: number; totalDuration: number; medianDuration: number | null; longestDuration: number | null;
+ voice: number; video: number; roomUnknown: number;
+}
+export function formatCallDuration(seconds: number): string {
+ const whole = Math.max(0, Math.round(seconds));
+ const hours = Math.floor(whole / 3600), minutes = Math.floor((whole % 3600) / 60), secs = whole % 60;
+ if (hours) return `${hours}小时${minutes}分${secs}秒`;
+ if (minutes) return `${minutes}分${secs}秒`;
+ return `${secs}秒`;
+}
+export function formatCallClock(seconds: number): string {
+ const whole = Math.max(0, Math.round(seconds));
+ return [Math.floor(whole / 3600), Math.floor((whole % 3600) / 60), whole % 60].map(part => String(part).padStart(2, '0')).join(':');
+}
+function collapseCalls(group: CallFact[]): CallFact {
+ const primary = group.reduce((best, fact) => OUTCOME_RANK[fact.outcome] >= OUTCOME_RANK[best.outcome] ? fact : best);
+ const durations = group.map(fact => fact.durationSeconds).filter((value): value is number => value != null);
+ const collapsed: CallFact = {outcome: primary.outcome, durationSeconds: durations.length ? Math.max(...durations) : null};
+ const roomType = primary.roomType ?? group.find(fact => fact.roomType)?.roomType;
+ const initiator = group.find(fact => fact.initiator)?.initiator;
+ if (roomType) collapsed.roomType = roomType;
+ if (initiator) collapsed.initiator = initiator;
+ return collapsed;
+}
+export function analyzeCalls(messages: Message[]): CallReport {
+ const groups = new Map<string, CallFact[]>();
+ let invites = 0, resultRecords = 0;
+ messages.forEach((message, index) => {
+  if (isRecallNotice(message)) return;
+  const fact = mergeCall(extractCall(message.content), message.call);
+  if (!fact) return;
+  if (fact.outcome === 'invite') { invites += 1; return; }
+  resultRecords += 1;
+  const key = fact.roomId ? 'room:' + fact.roomId : 'row:' + index;
+  const group = groups.get(key);
+  if (group) group.push(fact);
+  else groups.set(key, [fact]);
+ });
+ const calls = [...groups.values()].map(collapseCalls);
+ const counts = new Map<CallOutcome, number>();
+ for (const call of calls) counts.set(call.outcome, (counts.get(call.outcome) ?? 0) + 1);
+ const durations = calls.map(call => call.durationSeconds).filter((value): value is number => value != null).sort((a, b) => a - b);
+ const middle = Math.floor(durations.length / 2);
+ const median = !durations.length ? null : durations.length % 2 ? durations[middle]! : (durations[middle - 1]! + durations[middle]!) / 2;
+ let voice = 0, video = 0, roomUnknown = 0, placedByMe = 0, placedByOther = 0, placerUnknown = 0, connected = 0;
+ for (const call of calls) {
+  if (CONNECTED_OUTCOMES.has(call.outcome)) connected += 1;
+  if (call.roomType === 'voice') voice += 1;
+  else if (call.roomType === 'video') video += 1;
+  else roomUnknown += 1;
+  if (call.initiator === 'me') placedByMe += 1;
+  else if (call.initiator === 'other') placedByOther += 1;
+  else placerUnknown += 1;
+ }
+ return {
+  total: calls.length, connected, unconnected: calls.length - connected, invites, folded: resultRecords - calls.length, resultRecords,
+  outcomes: COUNTED_OUTCOMES.filter(outcome => counts.get(outcome)).map(outcome => ({outcome, label: callOutcomeLabels[outcome], count: counts.get(outcome)!, group: CONNECTED_OUTCOMES.has(outcome) ? 'connected' as const : 'unconnected' as const})),
+  placedByMe, placedByOther, placerUnknown, durationCount: durations.length, totalDuration: durations.reduce((sum, value) => sum + value, 0), medianDuration: median, longestDuration: durations.at(-1) ?? null, voice, video, roomUnknown,
+ };
+}
 export function analyze(messages: Message[], knownSenders?: Iterable<string>) {
+ const visible = messages.filter(message => !isRecallNotice(message));
  const daily = new Map<string, number>(); const people = new Map<string, number>(); const hours = Array(24).fill(0) as number[]; const heat = Array.from({length:7},()=>Array(24).fill(0) as number[]); const words = new Map<string, number>();
  const types: Record<MessageType,number>={text:0,image:0,audio:0,file:0}; let audioSeconds=0,characters=0,derivedCharacters=0;
  const stop = new Set(['我们','你们','这个','那个','今天','什么','一个','就是','可以','不是','没有','真的','觉得','还是','已经','但是','然后','自己','一下','时候','现在','哈哈','好的']);
- const stripLabels = labelStripper(participantNames(messages, knownSenders));
- for (const m of messages) {
+ const stripLabels = labelStripper(participantNames(visible, knownSenders));
+ for (const m of visible) {
   const d = new Date(m.timestamp); const day = [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
   daily.set(day,(daily.get(day)||0)+1); people.set(m.sender,(people.get(m.sender)||0)+1); hours[d.getHours()]!++; heat[(d.getDay()+6)%7]![d.getHours()]!++;
   const type=messageType(m);types[type]++;
   if(type==='audio')audioSeconds+=m.attachment?.duration||0;
-  const visible=cleanMessageContent(m.content);const text=keywordText(m, stripLabels);characters+=type==='text'?visible.length:0;
+  const shownText=cleanMessageContent(m.content);const text=keywordText(m, stripLabels);characters+=type==='text'?shownText.length:0;
   derivedCharacters+=(m.transcript?.length||0)+(m.extractedText?.length||0);
   for (const word of segmentWords(stripMarkup(text))) if (!stop.has(word) && !protocolTokens.has(word)) words.set(word,(words.get(word)||0)+1);
  }
- return {total:messages.length, days:daily.size, participants:[...people].sort((a,b)=>b[1]-a[1]),daily:[...daily].sort((a,b)=>a[0].localeCompare(b[0])),hours,heat,words:[...words].sort((a,b)=>b[1]-a[1]).slice(0,18),peak:hours.indexOf(Math.max(...hours)),characters,derivedCharacters,types,audioSeconds};
+ return {total:visible.length, days:daily.size, participants:[...people].sort((a,b)=>b[1]-a[1]),daily:[...daily].sort((a,b)=>a[0].localeCompare(b[0])),hours,heat,words:[...words].sort((a,b)=>b[1]-a[1]).slice(0,18),peak:hours.indexOf(Math.max(...hours)),characters,derivedCharacters,types,audioSeconds};
 }
 export function demoConversation(): Conversation {
  const messages: Message[]=[]; let seed=38; const rand=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
