@@ -30,9 +30,23 @@ function decodeEntities(text: string): string {
   return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : all;
  });
 }
+const MARKUP_TAGS = new Set('msg emoji img voicemsg videomsg video voipmsg voipinvitemsg appmsg sysmsg revokemsg location wcpayinfo title des'.split(' '));
 export function stripMarkup(text: string): string {
  const decoded = decodeEntities(text).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, '$1').replace(/<!--[\s\S]*?-->/g, ' ');
- return decoded.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+ let out = '';
+ for (let i = 0; i < decoded.length; i++) {
+  if (decoded[i] !== '<') { out += decoded[i]; continue; }
+  const slash = decoded[i + 1] === '/' ? 1 : 0;
+  let j = i + 1 + slash;
+  const start = j;
+  while (j < decoded.length && /[A-Za-z0-9:_-]/.test(decoded[j]!)) j++;
+  if (!MARKUP_TAGS.has(decoded.slice(start, j).toLowerCase())) { out += '<'; continue; }
+  const close = decoded.indexOf('>', j);
+  if (close < 0) { out += decoded.slice(i); break; }
+  out += ' ';
+  i = close;
+ }
+ return out.replace(/\s+/g, ' ').trim();
 }
 function payloadSpans(text: string): string[] {
  const re = new RegExp('<\\/?(' + PROTOCOL_TAGS + ')\\b[^<>]*?\\/?>', 'gi');
@@ -199,48 +213,47 @@ export function parseRecords(text: string, filename: string): Message[] {
 function escapeRegExp(value: string): string {
  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
-function participantNames(messages: Message[]): string[] {
+function participantNames(messages: Message[], extra?: Iterable<string>): string[] {
  const names = new Set<string>();
- for (const message of messages) {
-  const name = message.sender.trim();
-  if (name.length >= 2 && name !== '未知发送人') names.add(name);
- }
+ const add = (value: string) => {
+  const name = value.trim();
+  if (name && name !== '未知发送人') names.add(name);
+ };
+ for (const message of messages) add(message.sender);
+ if (extra) for (const name of extra) add(name);
  return [...names].sort((a, b) => b.length - a.length);
 }
-function stripChatLabels(text: string, names: string[]): string {
- let out = text.replace(/^(?:wxid_[\w-]+)\s*[:：]\s*/, '');
- for (const name of names) {
-  const escaped = escapeRegExp(name);
-  out = out.replace(new RegExp('^' + escaped + '\\s*[:：]\\s*'), '');
-  out = out.replace(new RegExp('(?:@|＠)' + escaped, 'g'), ' ');
-  out = out.replace(new RegExp('[「“"]\\s*' + escaped + '\\s*[:：]', 'g'), ' ');
- }
- return out.replace(/[\[【]([^\[\]【】\n]{1,12})[\]】]/g, (all, inner: string) => EMOJI_STAMPS.has(inner) ? ' ' : all);
+function labelStripper(names: string[]): (text: string) => string {
+ const alt = names.map(escapeRegExp).join('|');
+ const prefix = new RegExp('^(?:wxid_[\\w-]+' + (alt ? '|(?:' + alt + ')' : '') + ')\\s*[:：]\\s*');
+ const mention = alt ? new RegExp('(?:@|＠)(?:' + alt + ')', 'g') : null;
+ const quote = alt ? new RegExp('[「“"]\\s*(?:' + alt + ')\\s*[:：]', 'g') : null;
+ return text => text.replace(prefix, '').replace(mention ?? /$^/g, ' ').replace(quote ?? /$^/g, ' ').replace(/[\[【]([^\[\]【】\n]{1,12})[\]】]/g, (all, inner: string) => EMOJI_STAMPS.has(inner) ? ' ' : all);
 }
 function isSystemNotice(text: string): boolean {
- return /邀请.+加入了群聊|加入了群聊|修改群名为|撤回了一条消息|拍了拍|你已添加了|以上是打招呼|成为新群主|移出了群聊|开启了群聊邀请确认|分享的二维码加入了群聊/.test(text.replace(/\s+/g, ''));
+ const compact = text.replace(/\s+/g, '');
+ if (!compact || compact.length > 80 || /[，,。！？；;]/.test(compact)) return false;
+ return /^(?:[\u4e00-\u9fffA-Za-z0-9_]{0,40})?(?:邀请.+加入了?群聊|通过扫描.+二维码加入了?群聊|加入了?群聊|修改群名为.+|撤回了一条消息|拍了拍.+|你已添加了.+|以上是打招呼的内容|成为新群主|移出了群聊|开启了群聊邀请确认)$/.test(compact);
 }
-function keywordText(message: Message, names: string[]): string {
+function keywordText(message: Message, stripLabels: (text: string) => string): string {
  let text = messageText(message);
  if (!text || isSystemNotice(text)) return '';
- text = stripChatLabels(text, names).trim();
+ text = stripLabels(text).trim();
  const compact = text.replace(/\s+/g, '');
- if (!compact || isEmojiStamp(compact) || isSystemOrCallStatus(compact) || names.includes(compact)) return '';
- const tokens = segmentWords(stripMarkup(text));
- if (tokens.length && tokens.every(token => EMOJI_STAMPS.has(token))) return '';
+ if (!compact || isEmojiStamp(compact) || isSystemOrCallStatus(compact)) return '';
  return text;
 }
-export function analyze(messages: Message[]) {
+export function analyze(messages: Message[], knownSenders?: Iterable<string>) {
  const daily = new Map<string, number>(); const people = new Map<string, number>(); const hours = Array(24).fill(0) as number[]; const heat = Array.from({length:7},()=>Array(24).fill(0) as number[]); const words = new Map<string, number>();
  const types: Record<MessageType,number>={text:0,image:0,audio:0,file:0}; let audioSeconds=0,characters=0,derivedCharacters=0;
  const stop = new Set(['我们','你们','这个','那个','今天','什么','一个','就是','可以','不是','没有','真的','觉得','还是','已经','但是','然后','自己','一下','时候','现在','哈哈','好的']);
- const names = participantNames(messages);
+ const stripLabels = labelStripper(participantNames(messages, knownSenders));
  for (const m of messages) {
   const d = new Date(m.timestamp); const day = [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
   daily.set(day,(daily.get(day)||0)+1); people.set(m.sender,(people.get(m.sender)||0)+1); hours[d.getHours()]!++; heat[(d.getDay()+6)%7]![d.getHours()]!++;
   const type=messageType(m);types[type]++;
   if(type==='audio')audioSeconds+=m.attachment?.duration||0;
-  const visible=cleanMessageContent(m.content);const text=keywordText(m, names);characters+=type==='text'?visible.length:0;
+  const visible=cleanMessageContent(m.content);const text=keywordText(m, stripLabels);characters+=type==='text'?visible.length:0;
   derivedCharacters+=(m.transcript?.length||0)+(m.extractedText?.length||0);
   for (const word of segmentWords(stripMarkup(text))) if (!stop.has(word) && !protocolTokens.has(word)) words.set(word,(words.get(word)||0)+1);
  }

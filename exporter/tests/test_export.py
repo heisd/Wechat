@@ -4,7 +4,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from core import normalize_row, write_parts, attach_file, safe_name, resolve_media_row
+from core import normalize_row, write_parts, attach_file, safe_name, resolve_media_row, strip_markup
 from app import export_chat
 
 def row(kind='文本', content='周末见', **extra):
@@ -32,6 +32,11 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(link['type'],'text')
         self.assertIn('旅行计划',link['content'])
         self.assertTrue(summary)
+
+    def test_plain_angle_brackets_are_not_treated_as_markup(self):
+        self.assertIn('周末', strip_markup('价格 < 100，周末见'))
+        self.assertNotIn('擦汗', strip_markup('<emoji ' + ('x' * 2100) + '="1" desc="擦汗"></emoji>'))
+        self.assertIn('周末', strip_markup('周末见 < 没有结束'))
 
     def test_composite_wechat_types_still_resolve_to_voice_and_image_rows(self):
         voice = {'local_type': (7 << 32) | 34, 'server_id': 9, 'shard': 'message_1.db', 'local_id': 4}

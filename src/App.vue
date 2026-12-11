@@ -14,7 +14,7 @@ const mediaCount=computed(()=>conversation.value.messages.filter(m=>messageType(
 const matchedCount=computed(()=>conversation.value.messages.filter(m=>messageType(m)!=='text'&&findLocalAsset(m,assets.value)).length);
 const isDemo=computed(()=>conversation.value.id==='demo');
 const filtered=computed(()=>{const all=conversation.value.messages;if(range.value==='all')return all;const end=all.reduce((n,m)=>Math.max(n,new Date(m.timestamp).getTime()),0);return all.filter(m=>new Date(m.timestamp).getTime()>=end-Number(range.value)*86400000);});
-const stats=computed(()=>analyze(filtered.value));
+const stats=computed(()=>analyze(filtered.value, conversation.value.messages.map(m=>m.sender)));
 const messages=computed(()=>filtered.value.filter(m=>(sender.value==='all'||sender.value===m.sender)&&(mediaType.value==='all'||mediaType.value===messageType(m))&&(!search.value||searchableText(m).includes(search.value.toLowerCase()))));
 const dates=computed(()=>stats.value.daily.length?stats.value.daily[0]![0].replaceAll('-','.')+' — '+stats.value.daily.at(-1)![0].replaceAll('-','.'):'暂无消息');
 const colors=['#8070df','#91c9b9','#e6bc83','#adb7db'];
