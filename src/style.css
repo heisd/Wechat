@@ -79,3 +79,18 @@ nav button{font-size:14px}.workspace b,.profile b{font-size:13px}.caption,.works
 .snapshot-row{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #eeeaf5;padding:6px 0}
 .snapshot-row .icon-button{flex-shrink:0}
 .message-toolbar{scroll-margin-top:16px}
+.date-field{display:flex;align-items:center;gap:6px}
+.pager input{width:70px;padding:8px;border-radius:8px;border:1px solid #ddd8ed;color:inherit;font:inherit}
+@media(max-width:720px){
+ .conversation-bar .filter-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .conversation-bar .filter-actions>*{min-width:0}
+ .conversation-bar .select-wrap,.conversation-bar .date-field,.conversation-bar .filter-actions small{grid-column:1/-1}
+ .conversation-bar select,.date-field input{flex:1;min-width:0;width:100%;font-size:16px;min-height:44px}
+ .word-cloud{gap:10px}
+ .word-cloud span{display:inline-flex;align-items:center;max-width:100%;background:#f8f6ff;border-radius:12px}
+ .word-cloud button{min-height:44px;min-width:0;padding:6px 10px}
+ .word-cloud button[aria-label]{min-width:44px;flex-shrink:0;color:#756881;font-size:18px}
+ .pager button,.message-meta button{min-height:44px}
+ .pager label{order:1;flex-basis:100%;text-align:center;font-size:16px}
+ .pager input{min-height:44px}
+}

@@ -3,18 +3,21 @@ import StoryTimeline from './components/StoryTimeline.vue';
 import {demoAssets} from './lib/demoAssets';
 import Memories from './components/Memories.vue';
 import {archive,type Snapshot} from './lib/archive';
-import {download,inRange,mergeRows,trend} from './lib/memories';
-import {toRaw,shallowRef,ref,computed,onMounted,onUnmounted,watch,nextTick} from 'vue';
+import {download,trend} from './lib/memories';
+import {shallowRef,ref,computed,onMounted,onUnmounted,watch,nextTick} from 'vue';
 import {MessagesSquare,LayoutDashboard,MessageCircle,Phone,Cloud,Settings2,Upload,Download,Search,X,ShieldCheck,Heart,Clock3,CalendarDays,Users,AlignLeft,Sparkles,ChevronDown,Check,Trash2,Menu} from 'lucide-vue-next';
-import {analyze,analyzeCalls,demoConversation,parseRecords,messageType,searchableText,typeLabels,isRecallNotice,type Message,type MessageType,type Conversation} from './lib/data';
+import {analyzeCalls,demoConversation,messageType,typeLabels,type Message,type MessageType,type Conversation} from './lib/data';
 import {createLocalAssets,releaseLocalAssets,findLocalAsset,type LocalAssets} from './lib/media';
 import MediaMessage from './components/MediaMessage.vue';
 import AppDownloads from './components/AppDownloads.vue';
 import CallStats from './components/CallStats.vue';
-import {api,supabase} from './lib/cloud';
-const conversation=shallowRef<Conversation>(demoConversation()),page=ref(location.pathname==='/download'?'downloads':'overview'),range=ref('all'),search=ref(''),sender=ref('all'),resultPage=ref(1),modal=ref(''),notice=ref(''),busy=ref(false),error=ref(''),mobile=ref(false),email=ref(''),password=ref(''),userEmail=ref(''),importName=ref(''),file=ref<File|null>(null),signup=ref(false),input=ref<HTMLInputElement>();
-const cloudRows=ref<{id:string;name:string;created_at:string;message_count:number}[]>([]);
-const mediaType=ref<MessageType|'all'>('all'),pendingAttachments=ref<File[]>([]),assets=ref<LocalAssets>(new Map()),attachmentInput=ref<HTMLInputElement>(),folderInput=ref<HTMLInputElement>();
+import {useAnalysis} from './lib/useAnalysis';
+import {useMessageFilter} from './lib/useMessageFilter';
+import {readImport} from './lib/readImport';
+import {useCloudRecords,supabase} from './lib/cloud';
+const conversation=shallowRef<Conversation>(demoConversation()),page=ref(location.pathname==='/download'?'downloads':'overview'),modal=ref(''),notice=ref(''),busy=ref(false),error=ref(''),mobile=ref(false),email=ref(''),password=ref(''),userEmail=ref(''),importName=ref(''),file=ref<File|null>(null),signup=ref(false),input=ref<HTMLInputElement>();
+const {cloudRows,loadRecords,saveRecord,readRecord,deleteRecord}=useCloudRecords();
+const pendingAttachments=ref<File[]>([]),assets=ref<LocalAssets>(new Map()),attachmentInput=ref<HTMLInputElement>(),folderInput=ref<HTMLInputElement>();
 const mediaTypes: MessageType[]=['text','image','audio','file'];
 const mediaCount=computed(()=>conversation.value.messages.filter(m=>messageType(m)!=='text').length);
 const matchedCount=computed(()=>conversation.value.messages.filter(m=>messageType(m)!=='text'&&findLocalAsset(m,assets.value)).length);
@@ -26,8 +29,7 @@ async function openExportGuide(){
  await nextTick();
  document.querySelector<HTMLElement>('.page-title h1')?.focus();
 }
-const startDate=ref(''),endDate=ref('');
-const append=ref(false),onlyStars=ref(false),anonymous=ref(false);
+const append=ref(false),anonymous=ref(false);
 const titles=ref(new Map<string,string>());
 function renameStory(date:string,title:string){
  if(title)titles.value.set(date,title);
@@ -41,96 +43,25 @@ const memoryLimit=ref(24);
 const memoryTab=ref('回忆日历');
 const memoryMonth=ref('');
 const voice=ref('');
-const focus=shallowRef<Message>();
-const visible=computed(()=>conversation.value.messages.filter(m=>!isRecallNotice(m)));
-const filtered=computed(()=>inRange(visible.value,range.value,startDate.value,endDate.value));
-const hiddenRecalls=computed(()=>conversation.value.messages.length-visible.value.length);
-function useAnalysis(rows:()=>Message[]){
- const result=shallowRef(analyze([]));
- const pending=ref(false);
- watch(rows,(batch,_,cleanup)=>{
-  result.value=analyze([]);
-  pending.value=!!batch.length;
-  if(!batch.length)return;
-  const names=[...new Set(conversation.value.messages.map(m=>m.sender))];
-  let worker:Worker|undefined;
-  let cancelled=false;
-  cleanup(()=>{
-   cancelled=true;
-   worker?.terminate();
-  });
-  function finish(value:ReturnType<typeof analyze>){
-   worker?.terminate();
-   if(cancelled)return;
-   result.value=value;
-   pending.value=false;
-  }
-  function fallback(){
-   if(!cancelled)finish(analyze(batch,names));
-  }
-  try{
-   worker=new Worker(new URL('./lib/stats.worker.ts',import.meta.url),{type:'module'});
-   worker.onmessage=event=>finish(event.data);
-   worker.onerror=fallback;
-   worker.postMessage({rows:batch,names});
-  }catch{fallback();}
- },{immediate:true});
- return {result,pending};
-}
-const {result:stats,pending:processing}=useAnalysis(()=>filtered.value);
+const {
+ range,startDate,endDate,search,sender,mediaType,onlyStars,focus,visible,filtered,
+ hiddenRecalls,matches,messages,pageCount,resultPage,goToResultPage,
+}=useMessageFilter(conversation,notes);
+const knownNames=computed(()=>[...new Set(conversation.value.messages.map(m=>m.sender))]);
+const {result:stats,pending:processing}=useAnalysis(()=>filtered.value,knownNames);
 const {result:personal,pending:personalPending}=useAnalysis(()=>
- voice.value?filtered.value.filter(row=>row.sender===voice.value):[]
+ voice.value?filtered.value.filter(row=>row.sender===voice.value):[],knownNames
 );
 const cloud=computed(()=>{
  const words=voice.value?personal.value.words:stats.value.words;
  return words.filter(([word])=>!hidden.value.includes(word));
 });
 const callReport=computed(()=>analyzeCalls(filtered.value));
-// Imported rows are immutable. Cache searchable text only as long as its row lives.
-const searchCache=new WeakMap<Message,string>();
-function normalizeQuery(value:string){
- return value.normalize('NFKC').trim().toLowerCase();
+function jumpPage(event:Event){
+ const input=event.target as HTMLInputElement;
+ if(Number.isInteger(input.valueAsNumber))goToResultPage(input.valueAsNumber);
+ input.value=String(resultPage.value);
 }
-const noteIndex=computed(()=>{
- const index=new Map<Message,string>();
- for(const [row,note] of notes.value)index.set(toRaw(row),normalizeQuery(note));
- return index;
-});
-const matches=computed(()=>{
- const query=normalizeQuery(search.value);
- const person=sender.value;
- const kind=mediaType.value;
- const starred=onlyStars.value;
- const saved=query||starred?noteIndex.value:undefined;
- if(!query&&!starred&&person==='all'&&kind==='all')return filtered.value;
- return filtered.value.filter(row=>{
-  if(person!=='all'&&row.sender!==person)return false;
-  if(kind!=='all'&&messageType(row)!==kind)return false;
-  if(starred&&!saved?.has(row))return false;
-  if(!query)return true;
-  let text=searchCache.get(row);
-  if(text===undefined){
-   text=normalizeQuery(searchableText(row));
-   searchCache.set(row,text);
-  }
-  return text.includes(query)||saved?.get(row)?.includes(query);
- });
-});
-const pageSize=50;
-const pageCount=computed(()=>Math.max(1,Math.ceil(matches.value.length/pageSize)));
-watch(pageCount,count=>{resultPage.value=Math.min(resultPage.value,count);});
-function goToResultPage(number:number){
- resultPage.value=Math.min(pageCount.value,Math.max(1,number));
- nextTick(()=>document.querySelector('.message-toolbar')?.scrollIntoView({block:'start'}));
-}
-const messages=computed(()=>{
- if(!focus.value){
-  const start=(resultPage.value-1)*pageSize;
-  return matches.value.slice(start,start+pageSize);
- }
- const index=visible.value.indexOf(focus.value);
- return visible.value.slice(Math.max(0,index-4),index+5);
-});
 let returnScroll=0;
 function closeContext(){
  if(fromMemories.value)navigate('memories');
@@ -165,7 +96,6 @@ function star(row:Message){
 }
 watch([range,startDate,endDate],()=>{voice.value='';sender.value='all';focus.value=undefined;},{flush:'sync'});
 watch(page,()=>{focus.value=undefined;},{flush:'sync'});
-watch([onlyStars,search,sender,mediaType,range,startDate,endDate],()=>resultPage.value=1);
 const dates=computed(()=>stats.value.daily.length?stats.value.daily[0]![0]+' — '+stats.value.daily.at(-1)![0]:'暂无消息');
 const colors=['#8070df','#91c9b9','#e6bc83','#adb7db'];
 const buckets=computed(()=>trend(stats.value.daily));
@@ -270,42 +200,10 @@ async function importFile(){
  if(!source){error.value='请先选择文件';return;}
  busy.value=true;
  try{
-  if(!/\.(json|txt)$/i.test(source.name))throw Error('请选择 JSON 或 TXT 聊天记录');
-  const large=source.size>5*1024*1024;
-  if(large&&!source.name.endsWith('.shiyu.json'))throw Error('普通文件不能超过 5 MB');
-  if(large&&!(await source.slice(0,100).text()).startsWith('{"format":"shiyu-1",'))throw Error('大文件仅支持拾语导出的备份');
-  const text=await source.text();
-  const rows=parseRecords(text,source.name);
-  const data=/\.json$/i.test(source.name)&&text.trimStart().startsWith('{')?JSON.parse(text.trimStart()):null;
-  const restoring=data?.format==='shiyu-1';
-  if(large&&!restoring)throw Error('请选择有效的拾语备份');
-  if(restoring&&append.value)throw Error('恢复备份请取消追加选项');
-  const copy:Snapshot={messages:rows,notes:[],hidden:[],name:importName.value.trim().slice(0,100)||source.name.slice(0,100)};
-  if(restoring){
-   if(typeof data.name!=='string'||!Array.isArray(data.notes)||!Array.isArray(data.hidden)||
-    !data.hidden.every((v:unknown)=>typeof v==='string')||
-    !data.notes.every((pair:unknown)=>Array.isArray(pair)&&Number.isInteger(pair[0])&&rows[pair[0]]&&typeof pair[1]==='string'))throw Error('备份数据无效');
-   if(data.titles!==undefined){
-    if(!Array.isArray(data.titles)||!data.titles.every((pair:unknown)=>Array.isArray(pair)&&
-      typeof pair[0]==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(pair[0])&&typeof pair[1]==='string'&&pair[1].length<=80))
-     throw Error('回忆标题数据无效');
-    copy.titles=data.titles;
-   }
-   copy.notes=data.notes;
-   copy.hidden=data.hidden;
-   copy.name=data.name;
-  }
   const previous=conversation.value.messages;
-  if(append.value){
-   copy.messages=mergeRows(previous,rows);
-   copy.name=conversation.value.name;
-   copy.hidden=hidden.value;
-   copy.titles=[...titles.value];
-   copy.messages.forEach((row,i)=>{
-    if(notes.value.has(row))copy.notes.push([i,notes.value.get(row)!]);
-   });
-  }
-  const files=append.value?[...assets.value.values()].map(a=>a.file):[];
+  const appending=append.value;
+  const {copy,rowCount}=await readImport(source,importName.value,appending?snapshot():undefined);
+  const files=appending?[...assets.value.values()].map(a=>a.file):[];
   const next=createLocalAssets(files.concat(pendingAttachments.value));
   clearAssets();
   assets.value=next;
@@ -315,16 +213,16 @@ async function importFile(){
   file.value=null;
   navigate('overview');
   const added=copy.messages.length-previous.length;
-  toast(append.value?'新增 '+added+' 条，跳过重复 '+(rows.length-added)+' 条':'成功导入 '+rows.length+' 条消息，仅在本次浏览器会话保存');
+  toast(appending?'新增 '+added+' 条，跳过重复 '+(rowCount-added)+' 条':'成功导入 '+rowCount+' 条消息，仅在本次浏览器会话保存');
  }catch(e){error.value=(e as Error).message;}
  finally{busy.value=false;}
 }
 async function auth(){busy.value=true;error.value='';try{if(!supabase)throw Error('请先在 .env.local 配置 Supabase，参考 README');const result=signup.value?await supabase.auth.signUp({email:email.value,password:password.value,options:{emailRedirectTo:location.origin}}):await supabase.auth.signInWithPassword({email:email.value,password:password.value});if(result.error)throw result.error;if(result.data.session){userEmail.value=result.data.user?.email||'';modal.value='';toast('登录成功');}else toast('注册成功，请查看邮箱确认链接');}catch(e){error.value=(e as Error).message;}finally{busy.value=false;}}
 async function logout(){const result=await supabase?.auth.signOut();if(result?.error){toast(result.error.message);return;}userEmail.value='';cloudRows.value=[];showDemo();toast('已退出并清除当前记录');}
-async function navigate(id:string){if(id!==page.value)window.scrollTo(0,0);page.value=id;mobile.value=false;const path=id==='downloads'?'/download':'/';if(location.pathname!==path)history.pushState({page:id},'',path);if(id==='cloud'){error.value='';if(!userEmail.value)return;busy.value=true;try{cloudRows.value=await api('/conversations');}catch(e){error.value=(e as Error).message;}finally{busy.value=false;}}}
-async function save(){if(!userEmail.value){open('auth');return;}busy.value=true;try{await api('/conversations',{method:'POST',body:JSON.stringify({name:conversation.value.name,messages:conversation.value.messages})});toast('已保存到你的云端空间');if(page.value==='cloud')await navigate('cloud');}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
-async function openCloud(id:string){busy.value=true;try{const record=await api('/conversations/'+id);record.messages=parseRecords(JSON.stringify(record.messages),'cloud.json');clearAssets();conversation.value=record;reset();page.value='overview';}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
-async function removeCloud(id:string){if(!confirm('确定永久删除这份云端记录？'))return;busy.value=true;try{await api('/conversations/'+id,{method:'DELETE'});cloudRows.value=cloudRows.value.filter(r=>r.id!==id);toast('已删除');}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
+async function navigate(id:string){if(id!==page.value)window.scrollTo(0,0);page.value=id;mobile.value=false;const path=id==='downloads'?'/download':'/';if(location.pathname!==path)history.pushState({page:id},'',path);if(id==='cloud'){error.value='';if(!userEmail.value)return;busy.value=true;try{await loadRecords();}catch(e){error.value=(e as Error).message;}finally{busy.value=false;}}}
+async function save(){if(!userEmail.value){open('auth');return;}busy.value=true;try{await saveRecord(conversation.value);toast('已保存到你的云端空间');if(page.value==='cloud')await navigate('cloud');}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
+async function openCloud(id:string){busy.value=true;try{const record=await readRecord(id);clearAssets();conversation.value=record;reset();page.value='overview';}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
+async function removeCloud(id:string){if(!confirm('确定永久删除这份云端记录？'))return;busy.value=true;try{await deleteRecord(id);toast('已删除');}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
 function selectFile(event:Event){file.value=(event.target as HTMLInputElement).files?.[0]||null;}
 let previouslyFocused: HTMLElement | null = null;
 watch(modal,async(value)=>{if(!value){file.value=null;pendingAttachments.value=[];}if(value){previouslyFocused=document.activeElement as HTMLElement;await nextTick();document.querySelector<HTMLElement>('.modal input:not(.hidden), .modal button')?.focus();}else previouslyFocused?.focus();});
@@ -352,8 +250,8 @@ onMounted(async()=>{userEmail.value=(await supabase?.auth.getSession())?.data.se
 </aside>
 <section v-if="page==='overview'||page==='messages'||page==='calls'" class="conversation-bar"><div class="conversation-info"><div class="double-avatar"><span>我</span><span>{{stats.participants.find(p=>p[0]!=='我')?.[0]?.slice(0,1)||'聊'}}</span></div><div><b>{{conversation.name}}</b><span class="tag">{{isDemo?'演示数据':'当前记录'}}</span><small>{{dates}} <i>·</i> {{stats.participants.length}} 位参与者</small></div></div><div class="filter-actions"><label class="select-wrap"><CalendarDays :size="14"/><select v-model="range" aria-label="日期范围"><option value="all">全部时间</option><option value="30">最近 30 天</option><option value="7">最近 7 天</option><option value="custom">自定义</option></select></label>
 <template v-if="range==='custom'">
- <input class="plain-select" type="date" aria-label="开始日期" :max="endDate" v-model="startDate"/>
- <input class="plain-select" type="date" aria-label="结束日期" :min="startDate" v-model="endDate"/>
+ <label class="date-field">从<input class="plain-select" type="date" aria-label="开始日期" :max="endDate" v-model="startDate"/></label>
+ <label class="date-field">到<input class="plain-select" type="date" aria-label="结束日期" :min="startDate" v-model="endDate"/></label>
  <small v-if="startDate&&endDate&&endDate<startDate">结束日期需晚于或等于开始日期</small>
 </template>
 <label><input type="checkbox" v-model="anonymous"/>匿名报告</label>
@@ -400,6 +298,7 @@ onMounted(async()=>{userEmail.value=(await supabase?.auth.getSession())?.data.se
  <button :disabled="resultPage===1" @click="goToResultPage(1)">首页</button>
  <button :disabled="resultPage===1" @click="goToResultPage(resultPage-1)">上一页</button>
  <span>{{resultPage}} / {{pageCount}}</span>
+ <label v-if="pageCount>5">跳至 <input type="number" inputmode="numeric" aria-label="跳转页码" min="1" :max="pageCount" :value="resultPage" @change="jumpPage"/> 页</label>
  <button :disabled="resultPage===pageCount" @click="goToResultPage(resultPage+1)">下一页</button>
  <button :disabled="resultPage===pageCount" @click="goToResultPage(pageCount)">末页</button>
 </p></section>
