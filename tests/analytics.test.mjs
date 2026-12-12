@@ -317,3 +317,32 @@ test('different long sentences can share a phrase across varying contexts',()=>{
  const words=importedWords(['下课后我们一起吃饭再去散步','明天下午一起吃饭然后回家','忙完以后一起吃饭顺便逛街']);
  assert.equal(words.get('一起吃饭'),3);
 });
+
+test('demo opens on previewable media and includes voice and video calls',()=>{
+ const {messages}=demoConversation();
+ assert.deepEqual(messages.slice(0,2).map(messageType),['image','audio']);
+ assert.equal(messages[1].attachment.duration,3);
+ const report=analyzeCalls(messages);
+ assert.equal(report.total,2);
+ assert.equal(report.voice,1);
+ assert.equal(report.video,1);
+ assert.equal(report.totalDuration,1496);
+ assert.equal(report.longestDuration,980);
+});
+
+test('timeline favors saved moments and titles, skips repeated, recalled and system text',async()=>{
+ const memoryUrl='data:text/javascript;base64,'+Buffer.from(memorySource).toString('base64');
+ const code=ts.transpileModule(fs.readFileSync(new URL('../src/lib/stories.ts',import.meta.url),'utf8'),compilerOptions).outputText
+  .replace("from './data'",'from '+JSON.stringify(dataUrl))
+  .replace("from './memories'",'from '+JSON.stringify(memoryUrl));
+ const {stories}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+ const rows=['今天去摘草莓了','每天都在等车','每天都在等车','你撤回了一条消息','[音视频通话] 通话时长 08:36','[图片]','周末一起去爬山','https://example.test'].map((content,i)=>({
+  sender:'阿禾',content,timestamp:new Date(2026,1,i+1,12).toISOString()
+ }));
+ const notes=new Map([[rows[6],'山顶看云'],[rows[3],'撤回']]);
+ const titles=new Map();
+ assert.deepEqual(stories(rows,notes,titles).map(s=>s.title),['山顶看云','今天去摘草莓了','这一天的照片']);
+ titles.set('2026-02-01','草莓园');
+ assert.equal(stories(rows,notes,titles)[0].title,'草莓园');
+ assert.deepEqual(stories([],notes,titles),[]);
+});

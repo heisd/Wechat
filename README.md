@@ -117,3 +117,9 @@ Vercel 重写会把 /api 请求代理到 Render，SPA 路由回退到 index.html
 验证：根目录 npm test、npm run build；backend 目录 .\.venv\Scripts\python.exe -m unittest test_api -v。后端测试模拟数据库，不等于已验证真实 Supabase 配置及 RLS。examples/chat.json 可用于真实文件导入体验。
 
 趋势图按真实日期间隔绘制，缺少消息的日期为零；跨度超过 90 天时聚合到最多 90 个等宽时间段。
+
+### 首页回忆时间线与演示
+
+「那些值得记住的日子」按当前日期范围在本机挑选回忆，优先展示手动命名、收藏、有独特原话或照片的日子，按日期倒序排列。标题取自收藏备注、聊天摘录或照片提示，点击即可查看当天记录。编辑时清空标题可恢复自动标题。保存本机快照或下载备份可保留标题，追加导入也会保留。标题不随云端聊天上传。
+
+演示附件仅为演示对话加载。湖边晚霞来自 Tejas0012 的 [Sunset Lake Nature](https://commons.wikimedia.org/wiki/File:Sunset_Lake_Nature.jpg)（CC0），语音使用 Piper zh_CN-huayan-medium 离线合成，清单和两通电话均为虚构示例。

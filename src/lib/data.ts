@@ -250,6 +250,13 @@ function keywordText(message: Message, stripLabels: (text: string) => string): s
  if (!compact || isEmojiStamp(compact) || isSystemOrCallStatus(compact)) return '';
  return text;
 }
+export function storyText(message:Message):string {
+ if(message.call||messageType(message)!=='text')return '';
+ const text=messageText(message).trim();
+ if(text.length<4||text.length>120||isSystemNotice(text))return '';
+ if(/https?:|www\.|wxid_|@|[<>]|^\[|^【|\d{7,}|^(?:哈|嗯|呵|嘿|哦|好的|收到|知道了|[！!。…])+$/iu.test(text))return '';
+ return /[\p{L}]{2}/u.test(text)?text:'';
+}
 const CALL_OUTCOME_LIST = ['connected','interrupted','answeredElsewhere','rejected','rejectedElsewhere','declined','cancelled','cancelledByOther','missed','unanswered','busy','invite','other'] as const;
 const CALL_OUTCOMES = new Set<string>(CALL_OUTCOME_LIST);
 const COUNTED_OUTCOMES: CallOutcome[] = ['connected','interrupted','answeredElsewhere','rejected','rejectedElsewhere','declined','cancelled','cancelledByOther','missed','unanswered','busy','other'];
@@ -447,9 +454,24 @@ export function demoConversation(): Conversation {
  for(let i=0;i<messages.length;i+=61){
   const message=messages[i]!;const type=(['image','audio','file'] as const)[Math.floor(i/61)%3]!;
   message.type=type;message.content='['+typeLabels[type]+']';
-  message.attachment=type==='image'?{name:'晚霞.jpg'}:type==='audio'?{name:'周末计划.mp3',duration:12}:{name:'旅行清单.txt'};
+  message.attachment=type==='image'?{name:'晚霞.jpg'}:type==='audio'?{name:'周末计划.mp3',duration:3}:{name:'旅行清单.txt'};
   if(type==='audio')message.transcript='周末一起去公园吧，记得带相机。';
   if(type==='file')message.extractedText='旅行清单：相机、雨伞、充电器。';
  }
+ // Keep both previews on the first screen, even after chronological sorting.
+ const first=Math.min(...messages.map(row=>Date.parse(row.timestamp)));
+ for(const [index,type] of ['image','audio'].entries()){
+  const sample=messages.find(row=>row.type===type)!;
+  sample.timestamp=new Date(first-2000+index*1000).toISOString();
+ }
+ messages.push(
+  {sender:'我',timestamp:new Date(2026,10,26,19,12).toISOString(),content:'[音视频通话] 通话时长 08:36',
+   call:{roomType:'voice',initiator:'me',outcome:'connected',durationSeconds:516}},
+  {sender:'小满',timestamp:new Date(2026,10,28,18,25).toISOString(),content:'[音视频通话] 通话时长 16:20',
+   call:{roomType:'video',initiator:'other',outcome:'connected',durationSeconds:980}},
+  {sender:'我',timestamp:new Date(2026,10,28,18,50).toISOString(),content:'湖边的晚霞把整片水面染成了金色'},
+  {sender:'小满',timestamp:new Date(2026,10,26,19,25).toISOString(),content:'下班路上给你带了刚出炉的栗子蛋糕'},
+  {sender:'我',timestamp:new Date(2026,10,23,15,30).toISOString(),content:'今天终于一起骑到了山顶'}
+ );
  return {id:'demo',name:'我和小满',messages:messages.sort((a,b)=>a.timestamp.localeCompare(b.timestamp))};
 }

@@ -5,6 +5,7 @@ export interface Snapshot {
  messages:Message[];
  notes:[number,string][];
  hidden:string[];
+ titles?:[string,string][];
 }
 
 export async function archive<T>(action:(store:IDBObjectStore)=>IDBRequest<T>):Promise<T>{

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StoryTimeline from './components/StoryTimeline.vue';
+import {demoAssets} from './lib/demoAssets';
 import Memories from './components/Memories.vue';
 import {archive,type Snapshot} from './lib/archive';
 import {download,inRange,mergeRows,trend} from './lib/memories';
@@ -26,6 +28,12 @@ async function openExportGuide(){
 }
 const startDate=ref(''),endDate=ref('');
 const append=ref(false),onlyStars=ref(false),anonymous=ref(false);
+const titles=ref(new Map<string,string>());
+function renameStory(date:string,title:string){
+ if(title)titles.value.set(date,title);
+ else titles.value.delete(date);
+ toast('标题已更新。保存本机快照可在刷新后恢复。');
+}
 const notes=ref(new Map<Message,string>());
 const hidden=shallowRef<string[]>([]);
 const fromMemories=ref(false);
@@ -178,15 +186,28 @@ const donut=computed(()=>{
 function toast(text:string){notice.value=text;setTimeout(()=>notice.value='',4500);}function open(name:string){error.value='';if(name==='import'){append.value=false;file.value=null;importName.value='';pendingAttachments.value=[];}modal.value=name;}function reset(){onlyStars.value=false;focus.value=undefined;voice.value='';startDate.value='';endDate.value='';range.value='all';search.value='';sender.value='all';mediaType.value='all';resultPage.value=1;}
 watch(conversation,()=>{
  notes.value.clear();
+ titles.value.clear();
  hidden.value=[];
  memoryLimit.value=24;
  memoryTab.value='回忆日历';
  memoryMonth.value='';
 },{flush:'sync'});
 function clearAssets(){releaseLocalAssets(assets.value);assets.value=new Map();}
+watch(isDemo,async(active,_,cleanup)=>{
+ if(!active)return;
+ let cancelled=false;
+ cleanup(()=>{cancelled=true;});
+ try{
+  const samples=await demoAssets();
+  if(cancelled||!isDemo.value)releaseLocalAssets(samples);
+  else assets.value=samples;
+ }catch{
+  if(!cancelled)toast('演示附件暂时无法加载，请刷新重试');
+ }
+},{immediate:true});
 function selectAttachments(event:Event){const target=event.target as HTMLInputElement;try{const next=createLocalAssets(Array.from(target.files||[]));clearAssets();assets.value=next;toast('已关联附件：'+matchedCount.value+' / '+mediaCount.value+' 条多媒体消息');}catch(e){toast((e as Error).message);}finally{target.value='';}}
 function selectPendingAttachments(event:Event){const target=event.target as HTMLInputElement;pendingAttachments.value=Array.from(target.files||[]);}
-function showDemo(){clearAssets();conversation.value=demoConversation();reset();navigate('overview');}
+function showDemo(){if(!isDemo.value)clearAssets();conversation.value=demoConversation();reset();navigate('overview');}
 function exportReport(){
  const report={name:conversation.value.name,dateRange:dates.value,statistics:stats.value};
  if(anonymous.value){
@@ -198,7 +219,7 @@ function exportReport(){
 const copies=ref<string[]>([]);
 function snapshot():Snapshot{
  const {name,messages}=conversation.value;
- const saved:Snapshot={name,messages,hidden:[...hidden.value],notes:[]};
+ const saved:Snapshot={name,messages,hidden:[...hidden.value],titles:[...titles.value],notes:[]};
  messages.forEach((m,i)=>{
   if(notes.value.has(m)) saved.notes.push([i,notes.value.get(m)!]);
  });
@@ -237,6 +258,7 @@ function install(copy:Snapshot){
  conversation.value={id:'local-'+Date.now(),name:copy.name,messages:copy.messages};
  notes.value=new Map(copy.notes.map(([index,note])=>[copy.messages[index],note]));
  hidden.value=copy.hidden;
+ titles.value=new Map(copy.titles??[]);
  reset();
 }
 function backup(){
@@ -263,6 +285,12 @@ async function importFile(){
    if(typeof data.name!=='string'||!Array.isArray(data.notes)||!Array.isArray(data.hidden)||
     !data.hidden.every((v:unknown)=>typeof v==='string')||
     !data.notes.every((pair:unknown)=>Array.isArray(pair)&&Number.isInteger(pair[0])&&rows[pair[0]]&&typeof pair[1]==='string'))throw Error('备份数据无效');
+   if(data.titles!==undefined){
+    if(!Array.isArray(data.titles)||!data.titles.every((pair:unknown)=>Array.isArray(pair)&&
+      typeof pair[0]==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(pair[0])&&typeof pair[1]==='string'&&pair[1].length<=80))
+     throw Error('回忆标题数据无效');
+    copy.titles=data.titles;
+   }
    copy.notes=data.notes;
    copy.hidden=data.hidden;
    copy.name=data.name;
@@ -272,6 +300,7 @@ async function importFile(){
    copy.messages=mergeRows(previous,rows);
    copy.name=conversation.value.name;
    copy.hidden=hidden.value;
+   copy.titles=[...titles.value];
    copy.messages.forEach((row,i)=>{
     if(notes.value.has(row))copy.notes.push([i,notes.value.get(row)!]);
    });
@@ -291,7 +320,7 @@ async function importFile(){
  finally{busy.value=false;}
 }
 async function auth(){busy.value=true;error.value='';try{if(!supabase)throw Error('请先在 .env.local 配置 Supabase，参考 README');const result=signup.value?await supabase.auth.signUp({email:email.value,password:password.value,options:{emailRedirectTo:location.origin}}):await supabase.auth.signInWithPassword({email:email.value,password:password.value});if(result.error)throw result.error;if(result.data.session){userEmail.value=result.data.user?.email||'';modal.value='';toast('登录成功');}else toast('注册成功，请查看邮箱确认链接');}catch(e){error.value=(e as Error).message;}finally{busy.value=false;}}
-async function logout(){const result=await supabase?.auth.signOut();if(result?.error){toast(result.error.message);return;}userEmail.value='';cloudRows.value=[];clearAssets();conversation.value=demoConversation();reset();navigate('overview');toast('已退出并清除当前记录');}
+async function logout(){const result=await supabase?.auth.signOut();if(result?.error){toast(result.error.message);return;}userEmail.value='';cloudRows.value=[];showDemo();toast('已退出并清除当前记录');}
 async function navigate(id:string){if(id!==page.value)window.scrollTo(0,0);page.value=id;mobile.value=false;const path=id==='downloads'?'/download':'/';if(location.pathname!==path)history.pushState({page:id},'',path);if(id==='cloud'){error.value='';if(!userEmail.value)return;busy.value=true;try{cloudRows.value=await api('/conversations');}catch(e){error.value=(e as Error).message;}finally{busy.value=false;}}}
 async function save(){if(!userEmail.value){open('auth');return;}busy.value=true;try{await api('/conversations',{method:'POST',body:JSON.stringify({name:conversation.value.name,messages:conversation.value.messages})});toast('已保存到你的云端空间');if(page.value==='cloud')await navigate('cloud');}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
 async function openCloud(id:string){busy.value=true;try{const record=await api('/conversations/'+id);record.messages=parseRecords(JSON.stringify(record.messages),'cloud.json');clearAssets();conversation.value=record;reset();page.value='overview';}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
@@ -332,11 +361,12 @@ onMounted(async()=>{userEmail.value=(await supabase?.auth.getSession())?.data.se
 <p v-if="hiddenRecalls&&(page==='overview'||page==='messages'||page==='calls')" class="recall-note">整份记录已隐藏 {{hiddenRecalls.toLocaleString()}} 条撤回通知。它们不出现在消息数、参与者占比和聊天记录里。</p>
 <div v-if="page==='messages'||(page==='memories'&&memoryTab==='回忆相册')" class="memory-actions">
  <span>已关联 {{matchedCount}} / {{mediaCount}} 条多媒体消息 · 附件仅在本机使用</span>
- <input ref="attachmentInput" class="hidden" type="file" multiple @change="selectAttachments"/><input ref="folderInput" class="hidden" type="file" webkitdirectory multiple @change="selectAttachments"/><button class="button subtle" @click="attachmentInput?.click()">关联附件</button><button class="button subtle" @click="folderInput?.click()">关联附件文件夹</button>
+ <template v-if="!isDemo"><input ref="attachmentInput" class="hidden" type="file" multiple @change="selectAttachments"/><input ref="folderInput" class="hidden" type="file" webkitdirectory multiple @change="selectAttachments"/><button class="button subtle" @click="attachmentInput?.click()">关联附件</button><button class="button subtle" @click="folderInput?.click()">关联附件文件夹</button></template>
 </div>
 <Memories v-model:limit="memoryLimit" v-model:tab="memoryTab" v-model:month="memoryMonth" v-if="page==='memories'" :rows="visible" :notes="notes" :assets="assets" @day="openDates" @context="openContext"/>
 <CallStats v-if="page==='calls'" :report="callReport"/>
 <AppDownloads v-if="page==='downloads'" @import="open('import')"/><template v-if="page==='overview'"><p v-if="processing" role="status">正在本机分析…</p><div class="stats-grid"><article class="stat"><div class="stat-top">消息总数<span class="stat-icon purple"><MessageCircle :size="18"/></span></div><strong>{{stats.total.toLocaleString()}}<small>条</small></strong><p><i class="purple-bg"></i>每一次分享，都是靠近</p></article><article class="stat"><div class="stat-top">活跃天数<span class="stat-icon green"><CalendarDays :size="18"/></span></div><strong>{{stats.days}}<small>天</small></strong><p><i class="green-bg"></i>在平凡日子里保持联系</p></article><article class="stat"><div class="stat-top">文字里的陪伴<span class="stat-icon orange"><AlignLeft :size="18"/></span></div><strong>{{stats.characters.toLocaleString()}}<small>字符</small></strong><p><i class="orange-bg"></i>藏着认真表达的心意</p></article><article class="stat"><div class="stat-top">最常聊天的时刻<span class="stat-icon pink"><Clock3 :size="18"/></span></div><strong>{{String(stats.peak).padStart(2,'0')}}:00<small>时段</small></strong><p><i class="pink-bg"></i>一天里，我们最有话聊</p></article></div>
+<StoryTimeline :rows="filtered" :notes="notes" :titles="titles" @day="openDates" @rename="renameStory"/>
 <section class="panel media-summary"><div class="panel-heading"><div><h2>每一种分享，都有记录</h2><p>图片、语音和文件均计入消息总数；识别正文单独统计。</p></div></div><div class="media-type-grid"><button v-for="kind in mediaTypes" :key="kind" @click="navigate('messages');mediaType=kind"><span>{{typeLabels[kind]}}</span><strong>{{stats.types[kind].toLocaleString()}}<small> 条</small></strong></button></div><p class="media-summary-note">已知语音时长 {{Math.round(stats.audioSeconds)}} 秒 · 转写 / 提取正文 {{stats.derivedCharacters.toLocaleString()}} 字符 · 仅统计导出记录提供的信息</p></section><div class="chart-grid"><section class="panel trend"><div class="panel-heading"><div><h2>对话的温度 <span>按{{buckets[0]?.unit||'日'}}统计</span></h2><p>点击柱形回看这段时间的消息。</p></div><small>最高 {{maxDaily}} 条</small></div>
 <div class="bars">
  <button v-for="b in buckets" :title="b.start+' 至 '+b.end+' · '+b.total+' 条'" :disabled="!b.total" @click="openDates(b.start,b.end)">
@@ -375,7 +405,7 @@ onMounted(async()=>{userEmail.value=(await supabase?.auth.getSession())?.data.se
 </p></section>
 <section v-if="page==='cloud'" class="panel cloud-panel"><div class="panel-heading"><div><h2>我的云端记录</h2><p>保存消息及附件信息，原文件保留在本机；重新打开后可关联附件。只有本人可以读取和删除。</p></div><button class="button primary" :disabled="busy" @click="save"><Cloud :size="16"/>保存当前记录</button></div><div v-if="!userEmail" class="empty"><Cloud :size="40"/><h3>让回忆随时可见</h3><p>登录后，将聊天保存到你的私人空间。</p><button class="button primary" @click="open('auth')">登录 / 注册</button></div><p v-if="error" class="error">{{error}}</p><div v-if="busy" class="empty">正在连接云端…</div><div v-else-if="userEmail&&!cloudRows.length&&!error" class="empty">还没有云端记录，保存当前记录开始吧。</div><div v-for="row in cloudRows" :key="row.id" class="cloud-row"><span class="stat-icon purple"><MessagesSquare :size="20"/></span><div><b>{{row.name}}</b><small>{{row.message_count.toLocaleString()}} 条 · {{new Date(row.created_at).toLocaleDateString()}}</small></div><button class="button subtle" :disabled="busy" @click="openCloud(row.id)">打开</button><button class="icon-button" :disabled="busy" aria-label="删除云端记录" @click="removeCloud(row.id)"><Trash2 :size="18"/></button></div></section>
 <section v-if="page==='settings'" class="settings-grid"><article class="panel"><h2>本机档案</h2>
-<p>快照含聊天、收藏备注和隐藏词，保存在当前浏览器，退出账号后仍可打开。修改后需再保存。备份为明文 JSON，可从导入窗口恢复，附件需重新关联。</p>
+<p>快照含聊天、回忆标题、收藏备注和隐藏词，保存在当前浏览器，退出账号后仍可打开。修改后需再保存。备份为明文 JSON，可从导入窗口恢复，附件需重新关联。</p>
 <div class="memory-actions">
  <button class="button primary" :disabled="busy" @click="localAction('save')">保存本机快照</button>
  <button class="button subtle" @click="backup">下载备份</button>
