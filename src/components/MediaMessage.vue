@@ -19,7 +19,7 @@ watch(()=>asset.value?.url,()=>failed.value=false);
  <div v-else class="media-card">
   <div class="media-heading"><Image v-if="type==='image'" :size="18"/><Mic v-else-if="type==='audio'" :size="18"/><FileText v-else :size="18"/><b>{{typeLabels[type]}}</b><span v-if="fileName">{{fileName}}</span></div>
   <p v-if="showExtra">{{text}}</p>
-  <a v-if="asset && kind==='image' && type==='image' && !failed" :href="asset.url" target="_blank" rel="noopener" aria-label="查看原图"><img class="media-image" :src="asset.url" :alt="message.attachment?.name || '聊天图片'" loading="lazy" @error="failed=true"/></a>
+  <a v-if="asset && kind==='image' && (type==='image'||type==='file') && !failed" :href="asset.url" target="_blank" rel="noopener" aria-label="查看原图"><img class="media-image" :src="asset.url" :alt="message.attachment?.name || '聊天图片'" loading="lazy" @error="failed=true"/></a>
   <video v-if="asset && asset.file.type.startsWith('video/') && !failed" :src="asset.url" controls preload="none" @error="failed=true"></video>
   <audio v-if="asset && kind==='audio' && type==='audio' && !failed" :src="asset.url" controls preload="none" @error="failed=true">浏览器不支持播放此音频</audio>
   <div class="media-details"><span v-if="message.attachment?.duration!==undefined && type==='audio'">{{formatDuration(message.attachment.duration)}} 秒</span><span v-if="asset || message.attachment?.size!==undefined">{{formatBytes(asset?.file.size ?? message.attachment!.size!)}}</span><a v-if="asset" :href="asset.url" :download="asset.file.name">下载附件</a></div>

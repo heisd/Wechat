@@ -2,7 +2,7 @@
 import {computed,ref} from 'vue';
 import {messageType,type Message} from '../lib/data';
 import {dayKey,dayOf,download} from '../lib/memories';
-import type {LocalAssets} from '../lib/media';
+import {findLocalAsset,type LocalAssets} from '../lib/media';
 import MediaMessage from './MediaMessage.vue';
 
 const props=defineProps<{rows:Message[];notes:Map<Message,string>;assets:LocalAssets}>();
@@ -29,13 +29,17 @@ const counts=computed(()=>{
  }
  return days;
 });
-const limit=ref(24);
+const limit=defineModel<number>('limit',{required:true});
 const items=computed(()=>props.rows.filter(row=>{
  if(tab.value==='收藏瞬间') return props.notes.has(row);
  const key=dayOf(row);
  if(tab.value==='那年今日') return key<today&&key.slice(4)===today.slice(4);
+ if(!key.startsWith(selectedMonth.value))return false;
  const media=row.attachment;
- return key.startsWith(selectedMonth.value)&&(messageType(row)==='image'||media?.mimeType?.startsWith('video/')||/\.(mp4|mov|webm|m4v)$/i.test(media?.path||media?.name||''));
+ if(messageType(row)==='image')return true;
+ if(messageType(row)!=='file')return false;
+ const mime=findLocalAsset(row,props.assets)?.file.type||media?.mimeType||'';
+ return /^(video|image)\//i.test(mime)||/\.(mp4|mov|webm|m4v|png|jpe?g|gif|webp|avif|bmp)$/i.test(media?.path||media?.name||'');
 }).reverse());
 const busiest=computed(()=>[...counts.value].filter(([key])=>key.startsWith(year.value)).sort((a,b)=>b[1]-a[1])[0]);
 const summary=computed(()=>{

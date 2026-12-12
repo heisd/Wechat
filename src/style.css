@@ -72,3 +72,10 @@ nav button{font-size:14px}.workspace b,.profile b{font-size:13px}.caption,.works
 .word-cloud button:hover,.copy:hover,.message-meta button:hover{text-decoration:underline}
 .word-cloud button{overflow-wrap:anywhere;max-width:100%}
 .media-card video{width:100%;max-width:480px}
+.pager{justify-content:center;gap:6px}
+.pager button{background:#f3f0fc;color:#5e4e98;border-radius:8px;padding:10px}
+.pager button:disabled{opacity:.45;cursor:default}
+.pager span{color:#645a7c;font-size:13px}
+.snapshot-row{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #eeeaf5;padding:6px 0}
+.snapshot-row .icon-button{flex-shrink:0}
+.message-toolbar{scroll-margin-top:16px}
