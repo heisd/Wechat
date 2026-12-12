@@ -247,30 +247,34 @@ test('individual file selection matches a path reference when the browser omits 
  try{assert.equal(findLocalAsset({...base,content:'[图片]',attachment:{path:'media/photo.png'}},assets).file,file);}finally{releaseLocalAssets(assets);}
 });
 
-test('keywords prioritize topics, keep compounds and mixed-script terms, and drop link/ID noise',()=>{
- const rows=[
-  '哈哈哈哈，刚刚想去看展览，周末一起喝咖啡',
-  '一起去看展吧，分享一下，珍珠奶茶和咖啡店',
-  '机器视觉、自然语言处理、机器人课程、校园科技节和 ROS2、X2、Ｃ＋＋',
-  '咖啡咖啡 https://example.test/unwanted?q=leaked，邮箱 person@example.test，账号 wxid_fake123',
-  '一起，一起，一起，刚刚，分享',
- ].map(content=>({...base,content}));
- const words=new Map(analyze(rows).words);
- for(const kept of ['看展','珍珠奶茶','咖啡店','机器视觉','自然语言处理','机器人课程','校园科技节','ros2','x2','c++']) assert.ok(words.has(kept),kept);
- assert.equal(words.get('看展'),2);
- assert.equal(words.get('咖啡'),3);
- for(const noise of ['一起','一起去','分享','刚刚','哈哈哈哈','https','example','unwanted','leaked','person','wxid','fake123']) assert.ok(!words.has(noise),noise);
- assert.equal(analyze(rows).total,5);
+function importedWords(lines) {
+ const rows=lines.map(content=>({...base,content}));
+ return new Map(analyze(parseRecords(JSON.stringify(rows),'fiction.json')).words);
+}
+
+test('repeated everyday clauses retain actions, people and time across punctuation',()=>{
+ const words=importedWords([
+  '周三接妹妹，给外婆寄围巾呀！一起吃饭吧',
+  '周三接妹妹。给外婆寄围巾，一起吃饭',
+  '嗯嗯，好的，[旺柴]','收到！https://example.test/noise?q=leak',
+ ]);
+ assert.deepEqual(Object.fromEntries(words),{'周三接妹妹':2,'给外婆寄围巾':2,'一起吃饭':2});
 });
 
-test('screenshot demo surfaces concrete topics instead of common speech fillers',()=>{
- const words=new Map(analyze(demoConversation().messages).words);
- for(const kept of ['公园','看展','骑车','晚霞','咖啡店']) assert.ok(words.has(kept),kept);
- for(const noise of ['一起','分享','刚刚','听说','记得']) assert.ok(!words.has(noise),noise);
+test('different actions, questions and negation keep distinct counts',()=>{
+ const clauses=['给姐姐送花','给姐姐买花','去河边吗','不去河边','收到明信片','周五去酒吧'];
+ const words=importedWords([clauses.join('，'),clauses.join('！'),'收到','哦哦']);
+ assert.deepEqual(Object.fromEntries(words),Object.fromEntries(clauses.map(s=>[s,2])));
 });
 
-test('fallback segmentation still keeps known phrases and rejects fillers',async()=>{
- const {createKeywordSegmenter,segmentChinese}=await import(segmentUrl);
- const segment=createKeywordSegmenter([],segmentChinese);
- assert.deepEqual(segment('一起去看展，哈哈哈哈，机器人课程和ROS2'),['看展','机器人课程','ros2']);
+test('counts occurrences without joining emoji, links or adjacent messages',()=>{
+ const words=importedWords(['几点集合🙂几点集合','山顶见 https://example.test/hidden 山顶见',
+  'ROS2 和 Ｃ＋＋','wxid_fake123','person@example.test']);
+ assert.deepEqual(Object.fromEntries(words),{'几点集合':2,'山顶见':2,ros2:1,'c++':1});
+});
+
+test('local fallback also learns unseen phrases from the conversation',async()=>{
+ const {countKeywords,segmentChinese}=await import(segmentUrl);
+ const words=countKeywords(['陪阿姨修风筝','陪阿姨修风筝','好的'],[],new Set(),segmentChinese);
+ assert.deepEqual([...words],[['陪阿姨修风筝',2]]);
 });

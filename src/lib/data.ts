@@ -1,4 +1,4 @@
-import {createKeywordSegmenter} from './segment';
+import {countKeywords} from './segment';
 export type MessageType = 'text' | 'image' | 'audio' | 'file';
 export type CallOutcome = 'connected' | 'interrupted' | 'answeredElsewhere' | 'rejected' | 'rejectedElsewhere' | 'declined' | 'cancelled' | 'cancelledByOther' | 'missed' | 'unanswered' | 'busy' | 'invite' | 'other';
 export interface CallFact { outcome: CallOutcome; durationSeconds: number | null; roomId?: string; roomType?: 'voice' | 'video'; initiator?: 'me' | 'other' }
@@ -424,11 +424,10 @@ export function analyzeCalls(messages: Message[]): CallReport {
 }
 export function analyze(messages: Message[], knownSenders?: Iterable<string>) {
  const visible = messages.filter(message => !isRecallNotice(message));
- const daily = new Map<string, number>(); const people = new Map<string, number>(); const hours = Array(24).fill(0) as number[]; const heat = Array.from({length:7},()=>Array(24).fill(0) as number[]); const words = new Map<string, number>();
+ const daily = new Map<string, number>(); const people = new Map<string, number>(); const hours = Array(24).fill(0) as number[]; const heat = Array.from({length:7},()=>Array(24).fill(0) as number[]); const keywordTexts: string[] = [];
  const types: Record<MessageType,number>={text:0,image:0,audio:0,file:0}; let audioSeconds=0,characters=0,derivedCharacters=0;
  const names=participantNames(visible, knownSenders);
  const stripLabels=labelStripper(names);
- const segmentKeywords=createKeywordSegmenter(names);
  for (const m of visible) {
   const d = new Date(m.timestamp); const day = [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
   daily.set(day,(daily.get(day)||0)+1); people.set(m.sender,(people.get(m.sender)||0)+1); hours[d.getHours()]!++; heat[(d.getDay()+6)%7]![d.getHours()]!++;
@@ -436,8 +435,9 @@ export function analyze(messages: Message[], knownSenders?: Iterable<string>) {
   if(type==='audio')audioSeconds+=m.attachment?.duration||0;
   const shownText=cleanMessageContent(m.content);const text=keywordText(m, stripLabels);characters+=type==='text'?shownText.length:0;
   derivedCharacters+=(m.transcript?.length||0)+(m.extractedText?.length||0);
-  for (const word of segmentKeywords(stripMarkup(text))) if (!protocolTokens.has(word)) words.set(word,(words.get(word)||0)+1);
+  if (text) keywordTexts.push(stripMarkup(text));
  }
+ const words = countKeywords(keywordTexts, names, protocolTokens);
  return {total:visible.length, days:daily.size, participants:[...people].sort((a,b)=>b[1]-a[1]),daily:[...daily].sort((a,b)=>a[0].localeCompare(b[0])),hours,heat,words:[...words].sort((a,b)=>b[1]-a[1]).slice(0,18),peak:hours.indexOf(Math.max(...hours)),characters,derivedCharacters,types,audioSeconds};
 }
 export function demoConversation(): Conversation {
