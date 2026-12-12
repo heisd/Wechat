@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 import re
 import httpx
 from dotenv import load_dotenv
+from .assistant import Analysis, answer
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -145,6 +146,11 @@ async def database(method, resource, user, **kwargs):
         return response.json() if response.content else None
     except httpx.HTTPError:
         raise HTTPException(503, "数据库暂时不可用")
+
+@app.post("/api/assistant")
+async def assistant(payload: Analysis, user=Depends(identity)):
+    return await answer(payload, user["id"])
+
 
 @app.get("/api/health")
 def health():
