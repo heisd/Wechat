@@ -120,7 +120,7 @@ test('word cloud uses whole words and skips call status and sticker names',()=>{
   {...base,timestamp:'2026-11-01T02:05:00.000Z',content:'周末一起去看展，咖啡很好喝'},
   {...base,timestamp:'2026-11-01T02:06:00.000Z',content:'今天想去吃瓜'},
  ]).words.map(word=>word[0]);
- for (const kept of ['周末','一起','看展','咖啡','很好喝','吃瓜']) assert.equal(words.includes(kept),true,kept);
+ for (const kept of ['周末','看展','咖啡','吃瓜']) assert.equal(words.includes(kept),true,kept);
  for (const dropped of ['话时','时长','方已','已取','已在','在其','它设','备接','旺柴','擦汗','末一','起去']) assert.equal(words.includes(dropped),false,dropped);
 });
 test('sticker labels and participant names stay out of the cloud unless typed in a sentence',()=>{
@@ -133,7 +133,7 @@ test('sticker labels and participant names stay out of the cloud unless typed in
   {sender:'李泉延',timestamp:'2026-11-01T02:05:00.000Z',content:'今天想去吃瓜'},
  ];
  const words=analyze(people).words.map(word=>word[0]);
- for (const kept of ['周末','一起','看展','想你','吃瓜']) assert.equal(words.includes(kept),true,kept);
+ for (const kept of ['周末','看展','想你','吃瓜']) assert.equal(words.includes(kept),true,kept);
  for (const dropped of ['旺柴','擦汗','抓狂','张良雪小号','李泉延','wxid']) assert.equal(words.includes(dropped),false,dropped);
  const typed=analyze([{sender:'李泉延',timestamp:'2026-11-01T02:06:00.000Z',content:'我喜欢李泉延'}]).words.map(word=>word[0]);
  assert.equal(typed.includes('李泉延'),true);
@@ -245,4 +245,36 @@ test('calls with the same roomid count once and the longest duration is a single
 test('individual file selection matches a path reference when the browser omits directories',()=>{
  const file=new File(['photo'],'photo.png',{type:'image/png'}),assets=createLocalAssets([file]);
  try{assert.equal(findLocalAsset({...base,content:'[图片]',attachment:{path:'media/photo.png'}},assets).file,file);}finally{releaseLocalAssets(assets);}
+});
+
+function importedWords(lines) {
+ const rows=lines.map(content=>({...base,content}));
+ return new Map(analyze(parseRecords(JSON.stringify(rows),'fiction.json')).words);
+}
+
+test('repeated everyday clauses retain actions, people and time across punctuation',()=>{
+ const words=importedWords([
+  '周三接妹妹，给外婆寄围巾呀！一起吃饭吧',
+  '周三接妹妹。给外婆寄围巾，一起吃饭',
+  '嗯嗯，好的，[旺柴]','收到！https://example.test/noise?q=leak',
+ ]);
+ assert.deepEqual(Object.fromEntries(words),{'周三接妹妹':2,'给外婆寄围巾':2,'一起吃饭':2});
+});
+
+test('different actions, questions and negation keep distinct counts',()=>{
+ const clauses=['给姐姐送花','给姐姐买花','去河边吗','不去河边','收到明信片','周五去酒吧'];
+ const words=importedWords([clauses.join('，'),clauses.join('！'),'收到','哦哦']);
+ assert.deepEqual(Object.fromEntries(words),Object.fromEntries(clauses.map(s=>[s,2])));
+});
+
+test('counts occurrences without joining emoji, links or adjacent messages',()=>{
+ const words=importedWords(['几点集合🙂几点集合','山顶见 https://example.test/hidden 山顶见',
+  'ROS2 和 Ｃ＋＋','wxid_fake123','person@example.test']);
+ assert.deepEqual(Object.fromEntries(words),{'几点集合':2,'山顶见':2,ros2:1,'c++':1});
+});
+
+test('local fallback also learns unseen phrases from the conversation',async()=>{
+ const {countKeywords,segmentChinese}=await import(segmentUrl);
+ const words=countKeywords(['陪阿姨修风筝','陪阿姨修风筝','好的'],[],new Set(),segmentChinese);
+ assert.deepEqual([...words],[['陪阿姨修风筝',2]]);
 });
