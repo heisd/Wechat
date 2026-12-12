@@ -278,3 +278,42 @@ test('local fallback also learns unseen phrases from the conversation',async()=>
  const words=countKeywords(['陪阿姨修风筝','陪阿姨修风筝','好的'],[],new Set(),segmentChinese);
  assert.deepEqual([...words],[['陪阿姨修风筝',2]]);
 });
+
+const memorySource=ts.transpileModule(fs.readFileSync(new URL('../src/lib/memories.ts',import.meta.url),'utf8'),compilerOptions).outputText;
+const {mergeRows,inRange,trend}=await import('data:text/javascript;base64,'+Buffer.from(memorySource).toString('base64'));
+
+test('recent days are local calendar dates with inclusive custom bounds',()=>{
+ const rows=Array.from({length:31},(_,i)=>({timestamp:new Date(2026,2,i+1,12).toISOString()}));
+ for(const n of [7,30])assert.deepEqual(inRange(rows,String(n),'',''),rows.slice(-n));
+ assert.deepEqual(inRange(rows,'custom','2026-03-09','2026-03-09'),[rows[8]]);
+ assert.deepEqual(inRange([],'7','',''),[]);
+});
+
+test('incremental imports keep identical repeats, structured fields and old references',()=>{
+ const row={sender:'小红',content:'到了',timestamp:'2026-02-11T00:00:00.000Z'};
+ const old=[row,{...row}];
+ const different={...row,transcript:'门口'};
+ const earlier={...row,timestamp:'2026-02-10T23:00:00.000Z'};
+ const batch=[earlier,{...row},different];
+ const merged=mergeRows(old,batch);
+ assert.deepEqual(merged,[earlier,...old,different]);
+ assert.equal(merged[1],row);
+ assert.deepEqual(mergeRows(merged,batch),merged);
+ assert.equal(mergeRows([row],old).length,2);
+});
+
+test('trend fills quiet dates and keeps monthly buckets within the actual range',()=>{
+ const daily=trend([['2024-02-28',2],['2024-03-01',1]]);
+ assert.deepEqual(daily.map(b=>b.total),[2,0,1]);
+ const weekly=trend([['2024-01-01',5],['2024-04-01',3]]);
+ assert.equal(weekly[0].end,'2024-01-07');
+ const monthly=trend([['2024-02-11',2],['2026-04-02',3]]);
+ assert.equal(monthly[0].end,'2024-02-29');
+ assert.equal(monthly.at(-1).end,'2026-04-02');
+ assert.equal(monthly.reduce((sum,b)=>sum+b.total,0),5);
+});
+
+test('different long sentences can share a phrase across varying contexts',()=>{
+ const words=importedWords(['下课后我们一起吃饭再去散步','明天下午一起吃饭然后回家','忙完以后一起吃饭顺便逛街']);
+ assert.equal(words.get('一起吃饭'),3);
+});

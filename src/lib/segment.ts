@@ -125,6 +125,25 @@ export function countKeywords(texts: string[], knownNames: string[], excluded: S
   if (!clause || noise.has(clause) || reaction.test(clause)) continue;
   clauses.set(clause, (clauses.get(clause) ?? 0) + count);
  }
+ // Require support from different long clauses before joining adjacent words.
+ // Short repeated clauses already have their own exact count.
+ const support = new Map<string,number>();
+ function candidate(left:string,right?:string) {
+  if(!right || left.length<2 || right.length<2 || left.length+right.length>10) return;
+  if(noise.has(right) || (noise.has(left) && left!=='一起')) return;
+  if(reaction.test(left) || reaction.test(right)) return;
+  return left+right;
+ }
+ for(const clause of clauses.keys()){
+  if(clause.length<=10) continue;
+  const parts=split(clause);
+  const seen=new Set<string>();
+  for(let i=0;i<parts.length-1;i++){
+   const phrase=candidate(parts[i],parts[i+1]);
+   if(phrase) seen.add(phrase);
+  }
+  for(const phrase of seen) support.set(phrase,(support.get(phrase)??0)+1);
+ }
  for (const [clause, count] of clauses) {
   if (count >= 2 && clause.length >= 2 && clause.length <= 10) {
    add(clause, count);
@@ -135,6 +154,12 @@ export function countKeywords(texts: string[], knownNames: string[], excluded: S
    for (let i = 0; i < parts.length; i++) {
     const part = parts[i]!;
     const next = parts[i+1];
+    const phrase = clause.length>10 && candidate(part,next);
+    if(phrase && (support.get(phrase)??0)>=3){
+     add(phrase,count);
+     i++;
+     continue;
+    }
     // ICU sometimes splits a monosyllabic action and object into two singles.
     if (part.length === 1 && next?.length === 1 && dict.has(part + next)) {
      add(part + next, count);
