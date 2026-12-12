@@ -7,7 +7,8 @@ from typing import Annotated, Literal
 import re
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, Depends, HTTPException, Request
+from .assistant import Analysis, answer
+from fastapi import FastAPI, Depends, HTTPException, Request, Query, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -145,6 +146,44 @@ async def database(method, resource, user, **kwargs):
         return response.json() if response.content else None
     except httpx.HTTPError:
         raise HTTPException(503, "数据库暂时不可用")
+
+@app.post("/api/assistant")
+async def assistant(payload: Analysis, response: Response, user=Depends(identity)):
+    response.headers["Cache-Control"] = "private, no-store"
+    if payload.summary.end < payload.summary.start:
+        raise HTTPException(422, "结束日期不能早于开始日期")
+    result = await answer(payload, user["id"])
+    record = {
+        "user_id": user["id"],
+        "start_date": payload.summary.start.isoformat(),
+        "end_date": payload.summary.end.isoformat(),
+        "question": payload.question,
+        "answer": result["answer"],
+    }
+    # Keep a completed answer available even if storage is unavailable.
+    try:
+        saved = await database("POST", "assistant_history?select=id", user, json=record)
+    except HTTPException:
+        saved = None
+    return {**result, "history_id": saved[0]["id"] if saved else None}
+
+
+@app.get("/api/assistant/history")
+async def assistant_history(response: Response, offset: int = Query(0, ge=0), user=Depends(identity)):
+    response.headers["Cache-Control"] = "private, no-store"
+    rows = await database(
+        "GET",
+        f"assistant_history?user_id=eq.{user['id']}&select=id,created_at,start_date,end_date,question,answer"
+        f"&order=created_at.desc,id.desc&offset={offset}&limit=11",
+        user,
+    )
+    return {"items": rows[:10], "has_more": len(rows) > 10}
+
+
+@app.delete("/api/assistant/history/{record_id}", status_code=204)
+async def delete_assistant_history(record_id: UUID, user=Depends(identity)):
+    await database("DELETE", f"assistant_history?user_id=eq.{user['id']}&id=eq.{record_id}", user)
+
 
 @app.get("/api/health")
 def health():
