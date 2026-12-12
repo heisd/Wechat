@@ -308,6 +308,9 @@ test('trend fills quiet dates and keeps monthly buckets within the actual range'
  const weekly=trend([['2024-01-01',5],['2024-04-01',3]]);
  assert.equal(weekly[0].end,'2024-01-07');
  const monthly=trend([['2024-02-11',2],['2026-04-02',3]]);
+ assert.equal(monthly.length,27);
+ assert.equal(monthly[1].total,0);
+ assert.equal(monthly[1].start,'2024-03-01');
  assert.equal(monthly[0].end,'2024-02-29');
  assert.equal(monthly.at(-1).end,'2026-04-02');
  assert.equal(monthly.reduce((sum,b)=>sum+b.total,0),5);
@@ -345,4 +348,25 @@ test('timeline favors saved moments and titles, skips repeated, recalled and sys
  titles.set('2026-02-01','草莓园');
  assert.equal(stories(rows,notes,titles)[0].title,'草莓园');
  assert.deepEqual(stories([],notes,titles),[]);
+});
+
+test('bundled demo files resolve for every media row and contain JPEG and MP3 data',async()=>{
+ const code=ts.transpileModule(fs.readFileSync(new URL('../src/lib/demoAssets.ts',import.meta.url),'utf8'),compilerOptions).outputText
+  .replace("from './media'",'from '+JSON.stringify('data:text/javascript;base64,'+Buffer.from(mediaSource).toString('base64')))
+  .replace(/import (\w+) from '\.\.\/assets\/([^']+)';/g,(_,name,path)=>{
+   const bytes=fs.readFileSync(new URL('../src/assets/'+path,import.meta.url));
+   return 'const '+name+'="data:application/octet-stream;base64,'+bytes.toString('base64')+'";';
+  });
+ const {demoAssets}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+ const assets=await demoAssets();
+ try{
+  const rows=demoConversation().messages.filter(row=>messageType(row)!=='text');
+  for(const row of rows)assert.ok(findLocalAsset(row,assets));
+  const image=findLocalAsset(rows.find(row=>row.type==='image'),assets);
+  const audio=findLocalAsset(rows.find(row=>row.type==='audio'),assets);
+  assert.equal(previewKind(image),'image');
+  assert.equal(previewKind(audio),'audio');
+  assert.deepEqual([...new Uint8Array(await image.file.slice(0,2).arrayBuffer())],[255,216]);
+  assert.equal(await audio.file.slice(0,3).text(),'ID3');
+ }finally{releaseLocalAssets(assets);}
 });

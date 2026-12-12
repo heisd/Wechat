@@ -8,7 +8,13 @@ export interface Snapshot {
  titles?:[string,string][];
 }
 
-export async function archive<T>(action:(store:IDBObjectStore)=>IDBRequest<T>):Promise<T>{
+// Serialize operations from the moment they are requested, including database opening.
+export function archive<T>(action:(store:IDBObjectStore)=>IDBRequest<T>):Promise<T>{
+ if(navigator.locks)return navigator.locks.request('shiyu-snapshots',()=>transaction(action));
+ return transaction(action);
+}
+
+async function transaction<T>(action:(store:IDBObjectStore)=>IDBRequest<T>):Promise<T>{
  const db=await new Promise<IDBDatabase>((resolve,reject)=>{
   const request=indexedDB.open('shiyu-local',1);
   request.onupgradeneeded=()=>request.result.createObjectStore('snapshots');

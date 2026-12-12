@@ -20,20 +20,28 @@ interface CloudRecord {
 
 export function useCloudRecords(){
  const cloudRows=ref<CloudRecord[]>([]);
+ let generation=0;
+ function invalidate(){generation++;}
  async function loadRecords(){
-  cloudRows.value=await api('/conversations');
+  const current=++generation;
+  const records=await api('/conversations');
+  if(current===generation)cloudRows.value=records;
  }
  function saveRecord({name,messages}:Conversation){
   return api('/conversations',{method:'POST',body:JSON.stringify({name,messages})});
  }
- async function readRecord(id:string):Promise<Conversation>{
+ async function readRecord(id:string):Promise<Conversation|undefined>{
+  const current=++generation;
   const record=await api('/conversations/'+encodeURIComponent(id));
+  if(current!==generation)return;
   record.messages=parseRecords(JSON.stringify(record.messages),'cloud.json');
   return record;
  }
  async function deleteRecord(id:string){
+  const current=++generation;
   await api('/conversations/'+encodeURIComponent(id),{method:'DELETE'});
+  if(current!==generation)return;
   cloudRows.value=cloudRows.value.filter(record=>record.id!==id);
  }
- return {cloudRows,loadRecords,saveRecord,readRecord,deleteRecord};
+ return {cloudRows,loadRecords,saveRecord,readRecord,deleteRecord,invalidate};
 }

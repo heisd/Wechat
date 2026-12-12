@@ -13,10 +13,12 @@ import AppDownloads from './components/AppDownloads.vue';
 import CallStats from './components/CallStats.vue';
 import {useAnalysis} from './lib/useAnalysis';
 import {useMessageFilter} from './lib/useMessageFilter';
-import {readImport} from './lib/readImport';
+import {readImport,backupLimit} from './lib/readImport';
 import {useCloudRecords,supabase} from './lib/cloud';
 const conversation=shallowRef<Conversation>(demoConversation()),page=ref(location.pathname==='/download'?'downloads':'overview'),modal=ref(''),notice=ref(''),busy=ref(false),error=ref(''),mobile=ref(false),email=ref(''),password=ref(''),userEmail=ref(''),importName=ref(''),file=ref<File|null>(null),signup=ref(false),input=ref<HTMLInputElement>();
-const {cloudRows,loadRecords,saveRecord,readRecord,deleteRecord}=useCloudRecords();
+const {cloudRows,loadRecords,saveRecord,readRecord,deleteRecord,invalidate}=useCloudRecords();
+watch(userEmail,()=>{invalidate();cloudRows.value=[];},{flush:'sync'});
+watch(page,()=>invalidate(),{flush:'sync'});
 const pendingAttachments=ref<File[]>([]),assets=ref<LocalAssets>(new Map()),attachmentInput=ref<HTMLInputElement>(),folderInput=ref<HTMLInputElement>();
 const mediaTypes: MessageType[]=['text','image','audio','file'];
 const mediaCount=computed(()=>conversation.value.messages.filter(m=>messageType(m)!=='text').length);
@@ -161,7 +163,7 @@ async function localAction(action:'list'|'save'|'load'|'clear'|'remove',key=''){
  try{
   if(action==='save'){
    const copy=snapshot();
-   await archive(store=>store.add(copy,copy.name+' · '+new Date().toISOString()));
+   await archive(store=>store.add(copy,copy.name+' · '+new Date().toISOString()+' · '+crypto.getRandomValues(new Uint32Array(1))[0].toString(16)));
    toast('已保存本机快照，修改后请重新保存');
   }
   if(action==='load'){
@@ -193,7 +195,9 @@ function install(copy:Snapshot){
 }
 function backup(){
  const data=JSON.stringify({format:'shiyu-1',...snapshot()});
- download(new Blob([data],{type:'application/json'}),'拾语本机备份.shiyu.json');
+ const blob=new Blob([data],{type:'application/json'});
+ if(blob.size>backupLimit){toast('备份超过 32 MB，请使用本机快照保存');return;}
+ download(blob,'拾语本机备份.shiyu.json');
 }
 async function importFile(){
  const source=file.value;
@@ -204,8 +208,15 @@ async function importFile(){
   const appending=append.value;
   const {copy,rowCount}=await readImport(source,importName.value,appending?snapshot():undefined);
   const files=appending?[...assets.value.values()].map(a=>a.file):[];
-  const next=createLocalAssets(files.concat(pendingAttachments.value));
-  clearAssets();
+  let next:LocalAssets;
+  try{
+   next=createLocalAssets(files.concat(pendingAttachments.value));
+  }catch(issue){
+   if(!appending||!pendingAttachments.value.length)throw issue;
+   if(!confirm((issue as Error).message+'。仅追加消息并保留现有关联附件？'))return;
+   next=assets.value;
+  }
+  if(next!==assets.value)clearAssets();
   assets.value=next;
   install(copy);
   pendingAttachments.value=[];
@@ -218,10 +229,10 @@ async function importFile(){
  finally{busy.value=false;}
 }
 async function auth(){busy.value=true;error.value='';try{if(!supabase)throw Error('请先在 .env.local 配置 Supabase，参考 README');const result=signup.value?await supabase.auth.signUp({email:email.value,password:password.value,options:{emailRedirectTo:location.origin}}):await supabase.auth.signInWithPassword({email:email.value,password:password.value});if(result.error)throw result.error;if(result.data.session){userEmail.value=result.data.user?.email||'';modal.value='';toast('登录成功');}else toast('注册成功，请查看邮箱确认链接');}catch(e){error.value=(e as Error).message;}finally{busy.value=false;}}
-async function logout(){const result=await supabase?.auth.signOut();if(result?.error){toast(result.error.message);return;}userEmail.value='';cloudRows.value=[];showDemo();toast('已退出并清除当前记录');}
+async function logout(){invalidate();const result=await supabase?.auth.signOut();if(result?.error){toast(result.error.message);return;}userEmail.value='';cloudRows.value=[];showDemo();toast('已退出并清除当前记录');}
 async function navigate(id:string){if(id!==page.value)window.scrollTo(0,0);page.value=id;mobile.value=false;const path=id==='downloads'?'/download':'/';if(location.pathname!==path)history.pushState({page:id},'',path);if(id==='cloud'){error.value='';if(!userEmail.value)return;busy.value=true;try{await loadRecords();}catch(e){error.value=(e as Error).message;}finally{busy.value=false;}}}
 async function save(){if(!userEmail.value){open('auth');return;}busy.value=true;try{await saveRecord(conversation.value);toast('已保存到你的云端空间');if(page.value==='cloud')await navigate('cloud');}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
-async function openCloud(id:string){busy.value=true;try{const record=await readRecord(id);clearAssets();conversation.value=record;reset();page.value='overview';}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
+async function openCloud(id:string){busy.value=true;try{const record=await readRecord(id);if(!record)return;clearAssets();conversation.value=record;reset();page.value='overview';}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
 async function removeCloud(id:string){if(!confirm('确定永久删除这份云端记录？'))return;busy.value=true;try{await deleteRecord(id);toast('已删除');}catch(e){toast((e as Error).message);}finally{busy.value=false;}}
 function selectFile(event:Event){file.value=(event.target as HTMLInputElement).files?.[0]||null;}
 let previouslyFocused: HTMLElement | null = null;
@@ -304,7 +315,7 @@ onMounted(async()=>{userEmail.value=(await supabase?.auth.getSession())?.data.se
 </p></section>
 <section v-if="page==='cloud'" class="panel cloud-panel"><div class="panel-heading"><div><h2>我的云端记录</h2><p>保存消息及附件信息，原文件保留在本机；重新打开后可关联附件。只有本人可以读取和删除。</p></div><button class="button primary" :disabled="busy" @click="save"><Cloud :size="16"/>保存当前记录</button></div><div v-if="!userEmail" class="empty"><Cloud :size="40"/><h3>让回忆随时可见</h3><p>登录后，将聊天保存到你的私人空间。</p><button class="button primary" @click="open('auth')">登录 / 注册</button></div><p v-if="error" class="error">{{error}}</p><div v-if="busy" class="empty">正在连接云端…</div><div v-else-if="userEmail&&!cloudRows.length&&!error" class="empty">还没有云端记录，保存当前记录开始吧。</div><div v-for="row in cloudRows" :key="row.id" class="cloud-row"><span class="stat-icon purple"><MessagesSquare :size="20"/></span><div><b>{{row.name}}</b><small>{{row.message_count.toLocaleString()}} 条 · {{new Date(row.created_at).toLocaleDateString()}}</small></div><button class="button subtle" :disabled="busy" @click="openCloud(row.id)">打开</button><button class="icon-button" :disabled="busy" aria-label="删除云端记录" @click="removeCloud(row.id)"><Trash2 :size="18"/></button></div></section>
 <section v-if="page==='settings'" class="settings-grid"><article class="panel"><h2>本机档案</h2>
-<p>快照含聊天、回忆标题、收藏备注和隐藏词，保存在当前浏览器，退出账号后仍可打开。修改后需再保存。备份为明文 JSON，可从导入窗口恢复，附件需重新关联。</p>
+<p>快照含聊天、回忆标题、收藏备注和隐藏词，保存在当前浏览器，退出账号后仍可打开。修改后需再保存。备份为明文 JSON（最大 32 MB），可从导入窗口恢复，附件需重新关联。</p>
 <div class="memory-actions">
  <button class="button primary" :disabled="busy" @click="localAction('save')">保存本机快照</button>
  <button class="button subtle" @click="backup">下载备份</button>
