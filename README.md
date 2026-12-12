@@ -9,12 +9,20 @@ Vue 3 + TypeScript + Vite / Python FastAPI / Supabase Auth + Postgres。
 - 再次导入同一对话时勾选追加，只选新增附件。按解析后的完整消息匹配，重复项保留两份中较多的次数，转写或附件信息变动会视为不同消息。合并后最多 50,000 条。
 - 在「设置与帮助」主动保存本机快照。每次保存创建独立档案，修改后需再次保存。可单独删除指定快照，当前已打开的记录仍可查看。同一浏览器配置下可打开本机档案，退出云账号后仍保留。清空本机档案会移除所有快照并返回演示。下载的明文 .shiyu.json 备份（最大 32 MB）可从导入窗口恢复，包含消息、备注、隐藏词和附件信息，附件原文件需重新关联。收藏与隐藏词仅在本机使用。匿名报告移除词云和对话名，以编号替代参与者。
 
+## 登录与找回密码
+
+首页和下载页都需要登录。首次使用可点「去注册」，已有账号可点「忘记密码？」。无论邮箱是否注册，找回请求都使用相同的提示。收到邮件后打开链接，输入两次至少 8 位的新密码，保存后用新密码重新登录。重置页面只在内存中保留恢复会话，刷新页面、链接无效或超时后需重新申请。
+
+在 Supabase 的 Authentication → URL Configuration 设置 Site URL，并为每个使用的站点在 Redirect URLs 中添加准确的首页、下载页和重置页地址。例如本地使用 `http://127.0.0.1:5173/`、`http://127.0.0.1:5173/download` 和 `http://127.0.0.1:5173/reset-password`。线上使用实际 HTTPS 域名。保持 Reset Password 邮件模板使用 `{{ .ConfirmationURL }}`，由 Supabase 验证邮件链接并按默认 implicit 流程回跳。部署需将 `/reset-password` 重写到前端入口，仓库中的 vercel.json 已包含该规则。详见 [Supabase 回跳地址配置](https://supabase.com/docs/guides/auth/redirect-urls)。
+
+本地浏览器回归测试需要 Python Playwright 和 Chromium。在根目录安装前端依赖后执行 `python3 tests/auth_browser.py`。脚本构建临时前端，用虚构账号模拟认证接口和邮件回跳，拦截外部请求。真实邮件投递和跳转需另行在测试项目确认。
+
 ## 本地启动
 
-1. 在根目录执行 npm install，然后 npm run dev。
-2. 可直接使用演示数据或导入 JSON/TXT；默认在浏览器内存中分析，刷新后清除未保存的记录。
-3. 云端功能：复制 .env.example 为 .env.local，填入 Supabase URL 和 anon/publishable key。
-4. 在 Supabase SQL Editor 执行 supabase/schema.sql，启用 Email Auth。注册需要邮件确认时，配置 Auth URL Configuration 的站点 URL 和允许的重定向 URL。
+1. 在根目录执行 npm install。
+2. 复制 .env.example 为 .env.local，填入 Supabase URL 和 anon/publishable key。
+3. 在 Supabase SQL Editor 执行 supabase/schema.sql，启用 Email Auth，按上文配置邮件回跳地址。
+4. 执行 npm run dev，登录后可使用演示数据或导入 JSON/TXT。默认在浏览器内存中分析，刷新后清除未保存的记录。
 5. 在 backend 目录建立虚拟环境：python -m venv .venv；激活后 pip install -r requirements.txt。
 6. 复制 backend/.env.example 为 backend/.env，填入同一 Supabase 项目的 URL 和 anon/publishable key。在 backend 目录执行 uvicorn app.main:app --reload。
 7. Vite 将 /api 转发到 localhost:8000。登录后可保存、打开、删除云端记录，数据库通过 RLS 隔离用户。前后端均不使用 service role 密钥。
