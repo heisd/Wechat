@@ -278,3 +278,95 @@ test('local fallback also learns unseen phrases from the conversation',async()=>
  const words=countKeywords(['陪阿姨修风筝','陪阿姨修风筝','好的'],[],new Set(),segmentChinese);
  assert.deepEqual([...words],[['陪阿姨修风筝',2]]);
 });
+
+const memorySource=ts.transpileModule(fs.readFileSync(new URL('../src/lib/memories.ts',import.meta.url),'utf8'),compilerOptions).outputText;
+const {mergeRows,inRange,trend}=await import('data:text/javascript;base64,'+Buffer.from(memorySource).toString('base64'));
+
+test('recent days are local calendar dates with inclusive custom bounds',()=>{
+ const rows=Array.from({length:31},(_,i)=>({timestamp:new Date(2026,2,i+1,12).toISOString()}));
+ for(const n of [7,30])assert.deepEqual(inRange(rows,String(n),'',''),rows.slice(-n));
+ assert.deepEqual(inRange(rows,'custom','2026-03-09','2026-03-09'),[rows[8]]);
+ assert.deepEqual(inRange([],'7','',''),[]);
+});
+
+test('incremental imports keep identical repeats, structured fields and old references',()=>{
+ const row={sender:'小红',content:'到了',timestamp:'2026-02-11T00:00:00.000Z'};
+ const old=[row,{...row}];
+ const different={...row,transcript:'门口'};
+ const earlier={...row,timestamp:'2026-02-10T23:00:00.000Z'};
+ const batch=[earlier,{...row},different];
+ const merged=mergeRows(old,batch);
+ assert.deepEqual(merged,[earlier,...old,different]);
+ assert.equal(merged[1],row);
+ assert.deepEqual(mergeRows(merged,batch),merged);
+ assert.equal(mergeRows([row],old).length,2);
+});
+
+test('trend fills quiet dates and keeps monthly buckets within the actual range',()=>{
+ const daily=trend([['2024-02-28',2],['2024-03-01',1]]);
+ assert.deepEqual(daily.map(b=>b.total),[2,0,1]);
+ const weekly=trend([['2024-01-01',5],['2024-04-01',3]]);
+ assert.equal(weekly[0].end,'2024-01-07');
+ const monthly=trend([['2024-02-11',2],['2026-04-02',3]]);
+ assert.equal(monthly.length,27);
+ assert.equal(monthly[1].total,0);
+ assert.equal(monthly[1].start,'2024-03-01');
+ assert.equal(monthly[0].end,'2024-02-29');
+ assert.equal(monthly.at(-1).end,'2026-04-02');
+ assert.equal(monthly.reduce((sum,b)=>sum+b.total,0),5);
+});
+
+test('different long sentences can share a phrase across varying contexts',()=>{
+ const words=importedWords(['下课后我们一起吃饭再去散步','明天下午一起吃饭然后回家','忙完以后一起吃饭顺便逛街']);
+ assert.equal(words.get('一起吃饭'),3);
+});
+
+test('demo opens on previewable media and includes voice and video calls',()=>{
+ const {messages}=demoConversation();
+ assert.deepEqual(messages.slice(0,2).map(messageType),['image','audio']);
+ assert.equal(messages[1].attachment.duration,3);
+ const report=analyzeCalls(messages);
+ assert.equal(report.total,2);
+ assert.equal(report.voice,1);
+ assert.equal(report.video,1);
+ assert.equal(report.totalDuration,1496);
+ assert.equal(report.longestDuration,980);
+});
+
+test('timeline favors saved moments and titles, skips repeated, recalled and system text',async()=>{
+ const memoryUrl='data:text/javascript;base64,'+Buffer.from(memorySource).toString('base64');
+ const code=ts.transpileModule(fs.readFileSync(new URL('../src/lib/stories.ts',import.meta.url),'utf8'),compilerOptions).outputText
+  .replace("from './data'",'from '+JSON.stringify(dataUrl))
+  .replace("from './memories'",'from '+JSON.stringify(memoryUrl));
+ const {stories}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+ const rows=['今天去摘草莓了','每天都在等车','每天都在等车','你撤回了一条消息','[音视频通话] 通话时长 08:36','[图片]','周末一起去爬山','https://example.test'].map((content,i)=>({
+  sender:'阿禾',content,timestamp:new Date(2026,1,i+1,12).toISOString()
+ }));
+ const notes=new Map([[rows[6],'山顶看云'],[rows[3],'撤回']]);
+ const titles=new Map();
+ assert.deepEqual(stories(rows,notes,titles).map(s=>s.title),['山顶看云','今天去摘草莓了','这一天的照片']);
+ titles.set('2026-02-01','草莓园');
+ assert.equal(stories(rows,notes,titles)[0].title,'草莓园');
+ assert.deepEqual(stories([],notes,titles),[]);
+});
+
+test('bundled demo files resolve for every media row and contain JPEG and MP3 data',async()=>{
+ const code=ts.transpileModule(fs.readFileSync(new URL('../src/lib/demoAssets.ts',import.meta.url),'utf8'),compilerOptions).outputText
+  .replace("from './media'",'from '+JSON.stringify('data:text/javascript;base64,'+Buffer.from(mediaSource).toString('base64')))
+  .replace(/import (\w+) from '\.\.\/assets\/([^']+)';/g,(_,name,path)=>{
+   const bytes=fs.readFileSync(new URL('../src/assets/'+path,import.meta.url));
+   return 'const '+name+'="data:application/octet-stream;base64,'+bytes.toString('base64')+'";';
+  });
+ const {demoAssets}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+ const assets=await demoAssets();
+ try{
+  const rows=demoConversation().messages.filter(row=>messageType(row)!=='text');
+  for(const row of rows)assert.ok(findLocalAsset(row,assets));
+  const image=findLocalAsset(rows.find(row=>row.type==='image'),assets);
+  const audio=findLocalAsset(rows.find(row=>row.type==='audio'),assets);
+  assert.equal(previewKind(image),'image');
+  assert.equal(previewKind(audio),'audio');
+  assert.deepEqual([...new Uint8Array(await image.file.slice(0,2).arrayBuffer())],[255,216]);
+  assert.equal(await audio.file.slice(0,3).text(),'ID3');
+ }finally{releaseLocalAssets(assets);}
+});
