@@ -120,7 +120,7 @@ test('word cloud uses whole words and skips call status and sticker names',()=>{
   {...base,timestamp:'2026-11-01T02:05:00.000Z',content:'周末一起去看展，咖啡很好喝'},
   {...base,timestamp:'2026-11-01T02:06:00.000Z',content:'今天想去吃瓜'},
  ]).words.map(word=>word[0]);
- for (const kept of ['周末','一起','看展','咖啡','很好喝','吃瓜']) assert.equal(words.includes(kept),true,kept);
+ for (const kept of ['周末','看展','咖啡','吃瓜']) assert.equal(words.includes(kept),true,kept);
  for (const dropped of ['话时','时长','方已','已取','已在','在其','它设','备接','旺柴','擦汗','末一','起去']) assert.equal(words.includes(dropped),false,dropped);
 });
 test('sticker labels and participant names stay out of the cloud unless typed in a sentence',()=>{
@@ -133,7 +133,7 @@ test('sticker labels and participant names stay out of the cloud unless typed in
   {sender:'李泉延',timestamp:'2026-11-01T02:05:00.000Z',content:'今天想去吃瓜'},
  ];
  const words=analyze(people).words.map(word=>word[0]);
- for (const kept of ['周末','一起','看展','想你','吃瓜']) assert.equal(words.includes(kept),true,kept);
+ for (const kept of ['周末','看展','想你','吃瓜']) assert.equal(words.includes(kept),true,kept);
  for (const dropped of ['旺柴','擦汗','抓狂','张良雪小号','李泉延','wxid']) assert.equal(words.includes(dropped),false,dropped);
  const typed=analyze([{sender:'李泉延',timestamp:'2026-11-01T02:06:00.000Z',content:'我喜欢李泉延'}]).words.map(word=>word[0]);
  assert.equal(typed.includes('李泉延'),true);
@@ -245,4 +245,32 @@ test('calls with the same roomid count once and the longest duration is a single
 test('individual file selection matches a path reference when the browser omits directories',()=>{
  const file=new File(['photo'],'photo.png',{type:'image/png'}),assets=createLocalAssets([file]);
  try{assert.equal(findLocalAsset({...base,content:'[图片]',attachment:{path:'media/photo.png'}},assets).file,file);}finally{releaseLocalAssets(assets);}
+});
+
+test('keywords prioritize topics, keep compounds and mixed-script terms, and drop link/ID noise',()=>{
+ const rows=[
+  '哈哈哈哈，刚刚想去看展览，周末一起喝咖啡',
+  '一起去看展吧，分享一下，珍珠奶茶和咖啡店',
+  '机器视觉、自然语言处理、机器人课程、校园科技节和 ROS2、X2、Ｃ＋＋',
+  '咖啡咖啡 https://example.test/unwanted?q=leaked，邮箱 person@example.test，账号 wxid_fake123',
+  '一起，一起，一起，刚刚，分享',
+ ].map(content=>({...base,content}));
+ const words=new Map(analyze(rows).words);
+ for(const kept of ['看展','珍珠奶茶','咖啡店','机器视觉','自然语言处理','机器人课程','校园科技节','ros2','x2','c++']) assert.ok(words.has(kept),kept);
+ assert.equal(words.get('看展'),2);
+ assert.equal(words.get('咖啡'),3);
+ for(const noise of ['一起','一起去','分享','刚刚','哈哈哈哈','https','example','unwanted','leaked','person','wxid','fake123']) assert.ok(!words.has(noise),noise);
+ assert.equal(analyze(rows).total,5);
+});
+
+test('screenshot demo surfaces concrete topics instead of common speech fillers',()=>{
+ const words=new Map(analyze(demoConversation().messages).words);
+ for(const kept of ['公园','看展','骑车','晚霞','咖啡店']) assert.ok(words.has(kept),kept);
+ for(const noise of ['一起','分享','刚刚','听说','记得']) assert.ok(!words.has(noise),noise);
+});
+
+test('fallback segmentation still keeps known phrases and rejects fillers',async()=>{
+ const {createKeywordSegmenter,segmentChinese}=await import(segmentUrl);
+ const segment=createKeywordSegmenter([],segmentChinese);
+ assert.deepEqual(segment('一起去看展，哈哈哈哈，机器人课程和ROS2'),['看展','机器人课程','ros2']);
 });
