@@ -63,12 +63,68 @@ export function segmentChinese(text: string): string[] {
  const right = mergeUnknown(scan(text, false));
  return score(left) <= score(right) ? left : right;
 }
-export function segmentWords(text: string): string[] {
- const words: string[] = [];
- for (const match of text.matchAll(/[A-Za-z]+|[\u4e00-\u9fff]+/g)) {
-  const token = match[0];
-  if (/[A-Za-z]/.test(token)) { if (token.length >= 3) words.push(token.toLowerCase()); }
-  else for (const word of segmentChinese(token)) if (word.length > 1 || SINGLES.has(word)) words.push(word);
+const unicodeSegmenter = typeof Intl.Segmenter === 'function'
+ ? new Intl.Segmenter('zh', {granularity:'word'})
+ : undefined;
+
+// Protect genuine chat phrases or product terms whose parts are often split by ICU.
+// Do not generate adjacent-character guesses or attempt automatic synonym merging.
+const chatPhrases = `看展览 看展 吃瓜 吃饭 看电影 听音乐 看海 喝咖啡 喝奶茶 珍珠奶茶 咖啡店
+旅行计划 机器人 机器视觉 自然语言处理 人工智能 校园科技节 机器人课程
+早上好 晚上好 辛苦了 刚刚好 很好喝 很好看 想你 一起去 骑车去`.split(/\s+/).filter(Boolean);
+const canonicalTerms = new Map([['看展览','看展'],['骑车去','骑车'],['喝咖啡','咖啡'],['喝奶茶','奶茶'],['很好喝','好喝'],['很好看','好看']]);
+const noise = new Set(`
+我们 你们 他们 这个 那个 今天 什么 怎么 为什么 一个 就是 可以 不是 没有 真的 觉得 还是 已经 但是 然后 自己 一下 时候 现在
+一起 一起去 一起看 分享 分享给 刚刚 刚才 刚刚好 听说 记得 终于 好好 好了 很好 好看 好喝 好漂亮 有趣 太有趣 早点 这样 那样 这次 那次
+你好 您好 早上好 晚上好 好的 好呀 好吧 哈哈 哈哈哈 嘿嘿 嗯嗯 哦哦 收到 知道 知道了 辛苦了 不客气 没关系 对不起 谢谢 你的 我的 他的 她的 我想 找到 下次 漂亮
+the and for are was were you your that this with from have has had not but can will would just about
+`.split(/\s+/).filter(Boolean));
+const identifierNoise = /https?:\/\/[!-~]+|www\.[!-~]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\bwxid_[a-z0-9_-]+/gi;
+const tokenPattern = /[a-z0-9]+(?:[-+#][a-z0-9]*)*|\p{Script=Han}+/giu;
+const reaction = /^(?:[哈嘿呵嗯哦喔啊呀呃唉哇诶欸嘻嘤]|[hH]){2,}$/u;
+
+type Splitter = (value: string) => string[];
+function chineseWords(text: string): string[] {
+ if (!text) return [];
+ if (!unicodeSegmenter) return segmentChinese(text);
+ return Array.from(unicodeSegmenter.segment(text), item => item.segment);
+}
+
+export function createKeywordSegmenter(knownNames: string[] = [], split: Splitter = chineseWords): Splitter {
+ // Treat a multi-character participant name typed as part of a message as one term.
+ // Sender labels and mentions have already been cleaned by the caller.
+ const protectedTerms = [...new Set([...chatPhrases, ...knownNames.map(name=>name.normalize('NFKC')).filter(name=>/^\p{Script=Han}{2,12}$/u.test(name))])];
+ const byFirst = new Map<string, string[]>();
+ for (const term of protectedTerms) {
+  const key=term[0]!;
+  const bucket=byFirst.get(key) ?? [];
+  bucket.push(term);
+  byFirst.set(key,bucket);
  }
- return words;
+ for(const bucket of byFirst.values()) bucket.sort((a,b)=>b.length-a.length);
+ return text => {
+  const out: string[] = [];
+  const add = (source: string) => {
+   const word=canonicalTerms.get(source) ?? source;
+   if (word.length > 1 && word.length <= 30 && !noise.has(word) && !reaction.test(word)) out.push(word);
+  };
+  for (const match of text.normalize('NFKC').toLowerCase().replace(identifierNoise,' ').matchAll(tokenPattern)) {
+   const token=match[0];
+   if (/^[a-z0-9]/.test(token)) {
+    if (/[a-z]/.test(token) && (token.length >= 3 || /[0-9+#]/.test(token))) add(token);
+    continue;
+   }
+   let start=0;
+   for(let i=0;i<token.length;){
+    const term=byFirst.get(token[i]!)?.find(candidate=>token.startsWith(candidate,i));
+    if(!term){i++;continue;}
+    for(const word of split(token.slice(start,i))) add(word);
+    add(term);
+    i+=term.length;
+    start=i;
+   }
+   for(const word of split(token.slice(start))) add(word);
+  }
+  return out;
+ };
 }
