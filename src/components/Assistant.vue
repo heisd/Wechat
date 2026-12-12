@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,onUnmounted,ref,watch} from 'vue';
 import {Sparkles,ChevronDown} from 'lucide-vue-next';
+import AssistantHistory from './AssistantHistory.vue';
 import {api} from '../lib/cloud';
 import {storyText,type Message,type analyze} from '../lib/data';
 import {dayOf} from '../lib/memories';
@@ -13,13 +14,14 @@ const props=defineProps<{
 }>();
 const emit=defineEmits<{login:[];day:[date:string]}>();
 const expanded=ref(false);
+const historyOpen=ref(false);
 const prompts=['这段时间我们聊天有什么规律？','哪些日子值得回看？为什么？','根据勾选的原话，写一段日常回忆。'];
 const question=ref(prompts[0]);
 const query=ref('');
 const selected=ref<string[]>([]);
 const loading=ref(false);
 const error=ref('');
-const result=ref<{question:string;answer:string}>();
+const result=ref<{question:string;answer:string;historyId?:string}>();
 let controller:AbortController|undefined;
 
 const summary=computed(()=>{
@@ -56,7 +58,10 @@ function clear(){
  error.value='';
 }
 watch(()=>props.rows,clear,{flush:'sync'});
-watch(()=>props.account,(_,previous)=>{if(previous)clear();});
+watch(()=>props.account,()=>{
+ clear();
+ historyOpen.value=false;
+},{flush:'sync'});
 onUnmounted(cancel);
 
 async function ask(){
@@ -74,7 +79,7 @@ async function ask(){
   });
   if(request.signal.aborted)return;
   if(!data?.answer)throw Error('没有收到回答，请重试');
-  result.value={question:prompt,answer:data.answer};
+  result.value={question:prompt,answer:data.answer,historyId:data.history_id};
  }catch(reason){
   if(!request.signal.aborted)error.value=reason instanceof Error?reason.message:'分析失败，请重试';
  }finally{
@@ -89,7 +94,17 @@ async function ask(){
   <ChevronDown :class="{up:expanded}" :size="18"/>
  </button>
  <template v-if="expanded">
-  <p v-if="pending" role="status">正在整理本机统计…</p>
+  <div v-if="!account" class="memory-actions">
+   <p>登录后可使用 AI 分析助手，回看自己的分析记录。</p>
+   <button type="button" class="button primary" @click="emit('login')">登录后使用</button>
+  </div>
+  <template v-else>
+   <div class="memory-actions">
+    <button type="button" class="button" :class="historyOpen?'subtle':'primary'" :aria-pressed="!historyOpen" @click="historyOpen=false">新分析</button>
+    <button type="button" class="button" :class="historyOpen?'primary':'subtle'" :aria-pressed="historyOpen" :disabled="loading" @click="historyOpen=true">历史记录</button>
+   </div>
+   <AssistantHistory v-if="historyOpen" :key="account" @removed="id=>{if(result?.historyId===id)result=undefined}"/>
+  <p v-else-if="pending" role="status">正在整理本机统计…</p>
   <p v-else-if="!summary">当前日期范围没有可分析的消息。</p>
   <form v-else @submit.prevent>
    <fieldset :disabled="loading">
@@ -113,17 +128,17 @@ async function ask(){
     </details>
     <button v-for="line in selected" class="excerpt" type="button" @click="selected=selected.filter(value=>value!==line)">移除 ×　{{line}}</button>
    </fieldset>
-   <p>每次仅将上方问题、统计摘要和勾选的原话经拾语后端发送给 DeepSeek。原话可能含姓名等隐私信息。回答仅在当前页面显示。</p>
+   <p>每次仅将上方问题、统计摘要和勾选的原话经拾语后端发送给 DeepSeek。原话可能含姓名等隐私信息。问题、回答和分析日期会保存到当前账号的历史记录。回答可能引用原话。</p>
    <div class="memory-actions">
-    <button v-if="!account" type="button" class="button primary" @click="emit('login')">登录后使用</button>
-    <button v-else-if="!loading" type="button" class="button primary" @click="ask" :disabled="!question.trim()">发送给 DeepSeek</button>
+    <button v-if="!loading" type="button" class="button primary" @click="ask" :disabled="!question.trim()">发送给 DeepSeek</button>
     <button v-else type="button" class="button subtle" @click="cancel">停止等待</button>
-    <button type="button" class="button subtle" @click="clear">清空</button>
+    <button type="button" class="button subtle" @click="clear">清空当前问答</button>
    </div>
    <p role="status" v-if="loading">DeepSeek 正在分析…</p>
    <p role="alert" v-if="error" class="error">{{error}}</p>
-   <article v-if="result" aria-live="polite"><b>{{result.question}}</b><p>{{result.answer}}</p><small>AI 生成，重要细节请对照聊天原文。</small></article>
+   <article v-if="result" aria-live="polite"><b>{{result.question}}</b><p>{{result.answer}}</p><p v-if="!result.historyId" role="alert">未能确认历史记录已保存，请先保留本次回答。</p><small>AI 生成，重要细节请对照聊天原文。</small></article>
   </form>
+  </template>
  </template>
 </section>
 </template>
