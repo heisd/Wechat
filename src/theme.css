@@ -1,0 +1,259 @@
+:root {
+  --sans: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
+  --reading: var(--sans);
+  --text: #353448;
+  --heading: #453671;
+  --secondary: #625a77;
+  font-family: var(--sans);
+  color: var(--text);
+  --heat-empty: #f0edf8;
+  --word-0: #7156b6;
+  --word-1: #397865;
+  --word-2: #976c32;
+  --word-3: #686283;
+}
+
+@media (max-width: 500px) {
+  .breadcrumbs span { display: none }
+  .top-actions { gap: 4px }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #20222f;
+  --raised: #2a2d3e;
+  --line: #3c3f54;
+  --text: #f1effb;
+  --heading: #e1d9ff;
+  --secondary: #c2c2d6;
+  --accent: #c9baff;
+  --tint: #373052;
+  --heat-empty: #303244;
+  --word-0: #bba9ff;
+  --word-1: #83ddbd;
+  --word-2: #f4c78e;
+  --word-3: #b4c6f7;
+  background: #141520;
+  color: var(--text);
+  accent-color: #ac94fa;
+}
+
+[data-theme="dark"] .shell *,
+[data-theme="dark"] .modal * { border-color: var(--line) }
+
+[data-theme="dark"] :is(header,.sidebar,.panel,.conversation-bar,.stat,.modal,.donut>div,.toast) {
+  background: var(--surface);
+  border-color: var(--line);
+}
+[data-theme="dark"] :is(.memory,.closing,.download-intro,.annual) {
+  background: linear-gradient(120deg,#302b47,#202e39);
+  color: var(--text);
+}
+[data-theme="dark"] :is(.stat strong,.breadcrumbs b,.people-list b,.media-type-grid strong,
+.call-list b,.download-guide li b,.empty h3,.download-unreleased b,.toast) { color: var(--text) }
+
+:root[data-theme] :is(.brand small,.workspace small,.workspace>svg,.caption,nav button,
+nav small,.memory p,.profile small,.profile>svg,.breadcrumbs,.privacy,.icon-button,.eyebrow,
+.page-title p,.conversation-info small,.select-wrap,.stat-top,.stat strong small,.stat p,
+.panel-heading p,.legend,.muted,.axis,.chart-dates,.donut small,.people-list>div,.people-list small,
+.heat-hours,.heat-row>span,.heat-legend,.word-note,.closing p,footer,.search-box,.message-meta time,
+.empty,.cloud-row small,.settings-grid p,.modal-subtitle,.field,.upload-area span,.format-help,
+.privacy-note,.media-summary-note,.import-note,.attachment-toolbar p,.media-heading span,
+.media-details,.media-status,.download-intro p,.download-guide p,.download-card-heading p,
+.release-version,.download-qr-caption,.download-unreleased,.download-unreleased p,.download-device-note,
+.download-guide ol,.recall-note,.call-list>div,.call-empty,.call-footnote,.download-compatibility,
+.mobile-download-handoff p,.word-empty,.filter-actions label,.message-toolbar label,.dates-row,
+.pager span,.word-cloud button[aria-label],.stories p,.story small) { color: var(--secondary) }
+
+[data-theme="dark"] :is(.subtle,.memory button,.select-wrap select,.plain-select,.field input,
+.upload-area,.format-help pre,.media-type-grid button,.media-card,.download-unreleased button,
+.export-file-example,.word-cloud span,.calendar button,.memory-grid article,.pager button,
+.release-status,nav small,.chart-note,.demo-notice,.import-privacy,.import-download-tip) {
+  color: var(--text);
+  background: var(--raised);
+}
+[data-theme="dark"] :is(.theme-picker,nav button.active,.workspace-icon,.mini-avatar,.avatar,
+.double-avatar span,.tag,.purple,.modal-icon,.download-intro-icon,.download-platform-icon,
+.message-row.highlight,.windows-download .download-actions .primary) {
+  background: var(--tint);
+  color: var(--accent);
+}
+[data-theme="dark"] :is(.memory>b,.memory>span,.donut b,.closing button,.settings-grid .panel>svg,
+.auth-switch,.media-heading,.media-details a,.derived-text>b,.qr-placeholder,.import-download-tip button,
+.onboarding-link,.download-qr-details,.download-guide-link,.export-file-example code,.message-meta button,
+.copy,.stories time,.story:hover b) { color: var(--accent) }
+
+[data-theme="dark"] :is(.green,.avatar.other,.double-avatar span+span,.release-status.available) {
+  background: #213e39;
+  color: var(--word-1);
+}
+[data-theme="dark"] .orange { background: #47352b; color: var(--word-2) }
+[data-theme="dark"] .message-meta button[aria-pressed=true] { color: var(--word-2) }
+[data-theme="dark"] :is(.error,.pink) { background: #492c41; color: #ffbcd2 }
+[data-theme="dark"] .primary { background: #7054c4 }
+[data-theme="dark"] .modal-backdrop { background: #080915ad }
+[data-theme="dark"] .calendar button:disabled { background: #1a1c28; color: #9294aa }
+[data-theme="dark"] .calendar button:hover:enabled { background: #55477a }
+[data-theme="dark"] .search-box input { background: transparent }
+[data-theme="dark"] .field input::placeholder { color: #abaec6 }
+
+/* The preview buttons share the page palettes. */
+[data-palette="sea"] {
+  --heading: #103f73;
+  --text: #1e3853;
+  --secondary: #415f7c;
+  --reading: var(--sans);
+  --page: #edf6fe;
+  --tint: #d9edff;
+  --brand: #226bc1;
+  --accent: #155495;
+  --companion: #56c8c0;
+  --heat: 42,129,211;
+  --line: #d6e6f4;
+}
+[data-palette="pine"] {
+  --heading: #124d39;
+  --text: #1b3d32;
+  --secondary: #426455;
+  --reading: var(--serif);
+  --page: #eff7f1;
+  --tint: #d7efe2;
+  --brand: #23775d;
+  --accent: #175d48;
+  --companion: #b4c76a;
+  --heat: 35,132,95;
+  --line: #d5e7de;
+}
+[data-palette="peach"] {
+  --heading: #862548;
+  --text: #542a3d;
+  --secondary: #805066;
+  --reading: var(--sans);
+  --page: #fff3f6;
+  --tint: #ffdfeb;
+  --brand: #bc426e;
+  --accent: #963157;
+  --companion: #f5a476;
+  --heat: 213,75,125;
+  --line: #f3dce5;
+}
+[data-palette="amber"] {
+  --heading: #783708;
+  --text: #4e331e;
+  --secondary: #765333;
+  --reading: var(--serif);
+  --page: #fff7ea;
+  --tint: #ffe7bf;
+  --brand: #ae5013;
+  --accent: #8c400e;
+  --companion: #68b6af;
+  --heat: 216,103,27;
+  --line: #f2e1ca;
+}
+:root[data-palette="night"], [data-palette="night"] {
+  --heading: #ead6ff;
+  --text: #f3ecff;
+  --secondary: #d3c4e9;
+  --reading: var(--serif);
+  --page: #171125;
+  --surface: #271f3b;
+  --raised: #35294b;
+  --tint: #483267;
+  --brand: #8051cb;
+  --accent: #e0c2ff;
+  --companion: #f29bc7;
+  --heat: 180,135,255;
+  --line: #514066;
+  --heat-empty: #382e50;
+}
+
+:root[data-palette] {
+  background: var(--page);
+  --chart: rgb(var(--heat));
+  --word-0: var(--accent);
+  --word-1: color-mix(in srgb,var(--accent),var(--companion) 25%);
+}
+
+:root[data-theme=light][data-palette] {
+
+  --surface: #fff;
+  --raised: var(--page);
+  --heat-empty: var(--tint);
+}
+:root[data-palette] .shell * {
+  border-color: var(--line);
+}
+:root[data-palette] :is(.brand-icon,.primary,.nav-dot,.purple-bg) {
+  background: var(--brand);
+  color: white;
+  box-shadow: none;
+}
+:root[data-palette] :is(nav button.active,.avatar,.mini-avatar,.workspace-icon,.purple,.tag,.chart-note,.demo-notice,.import-privacy,.media-type-grid button,.calendar button:enabled,.memory-grid article,.message-row.highlight,.pager button,.modal-icon,.download-intro-icon,.download-platform-icon,.import-download-tip,.double-avatar span:first-child) {
+  background: var(--tint);
+  color: var(--accent);
+}
+:root[data-palette] :is(.memory,.closing,.annual,.download-intro) {
+  background: linear-gradient(120deg,var(--tint),var(--surface));
+}
+:root[data-palette] :is(.subtle,.memory>b,.memory>span,.memory button,.closing button,.donut b,.donut svg,.stat-icon.purple,.settings-grid .panel>svg,.onboarding-link,.import-download-tip button,.media-type-grid strong,.stories time,.auth-switch,.download-guide-link,.download-qr-details,.message-meta button:not([aria-pressed=true]),.copy) {
+  color: var(--accent);
+}
+:root[data-palette] .bars i {
+  background: linear-gradient(var(--chart),color-mix(in srgb,var(--chart) 25%,var(--surface)));
+}
+
+:root[data-palette] :is(.story:hover b,.calendar button:hover:enabled,.breadcrumbs b,
+.privacy,.filter-actions label,.select-wrap select,.icon-button,.media-heading,.media-details a) {
+  color: var(--accent);
+}
+:root[data-palette] :is(.calendar button:hover:enabled,.word-cloud span,.media-card,.upload-area,.format-help pre) {
+  background: var(--raised);
+}
+:root[data-palette] .bars button:hover i { background: var(--brand) }
+:root[data-palette] :focus-visible { outline-color: var(--accent) }
+
+/* Reading preferences leave interface controls and tabular figures in sans. */
+:root[data-font="sans"] { --reading: var(--sans) }
+:root[data-font="serif"] { --reading: var(--serif) }
+:root[data-theme] :is(.brand,h1,h2,h3,.story b,.conversation-info b,.stat strong,
+.message-meta b,.call-list b,.people-list b,.download-guide li b) {
+  color: var(--heading);
+}
+:root[data-theme] :is(h1,h2,h3,.story b,.message-row p,.derived-text,.annual,.memory-grid article) {
+  font-family: var(--reading);
+}
+:root[data-theme] :is(.message-row p,.derived-text,.settings-grid p,.download-guide p,.download-intro p) {
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.85;
+  letter-spacing: .015em;
+}
+:root[data-theme] h1 {
+  font-size: clamp(1.375rem,2.1vw,1.875rem);
+  font-weight: 700;
+  letter-spacing: .035em;
+  text-wrap: balance;
+}
+:root[data-theme] .panel h2,.story b {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.55;
+}
+:root[data-theme] :is(.page-title p,.panel-heading p,.story small,.stat-top,
+.conversation-info small,.settings-grid label,.field,.modal-subtitle,.download-card-heading p) {
+  font-size: .875rem;
+  line-height: 1.7;
+}
+:root[data-theme] :is(.message-meta time,.stat p,.word-note,.chart-note,.memory p,h2>span) {
+  font-size: .8125rem;
+  line-height: 1.6;
+  color: var(--secondary);
+}
+:root[data-theme] :is(.message-meta,.story,.conversation-info,.panel-heading) {
+  overflow-wrap: anywhere;
+}
+:root[data-theme] .story:hover b { color: var(--accent,#654ba6); text-decoration: underline }
+:root[data-theme] nav button.active { color: var(--accent,#64489e) }
+:root[data-theme] .primary { background-color: var(--brand,#7054c4); color: white }
+:root[data-theme] .stat strong { font-variant-numeric: tabular-nums }

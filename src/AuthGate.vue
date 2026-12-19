@@ -229,8 +229,8 @@ function back(){
 .intro{align-self:stretch;display:flex;flex-direction:column;justify-content:space-between;color:white}
 .identity{display:flex;align-items:center;gap:13px;font-size:26px;letter-spacing:3px;font-weight:700}
 .intro p{font-size:clamp(32px,3.6vw,60px);font-weight:600;line-height:1.5;letter-spacing:.06em;margin:0 0 6vh}
-.auth-card{background:#fff;border-radius:24px;box-shadow:0 24px 90px #1f16362e;padding:clamp(28px,4vw,48px)}
-h1{font-size:28px;margin:0}
+.auth-card{color-scheme:light;color:#353448;background:#fff;border-radius:24px;box-shadow:0 24px 90px #1f16362e;padding:clamp(28px,4vw,48px)}
+:root[data-theme] .auth-card h1{color:#453671;font-size:28px;margin:0}
 .auth-card p,.switch{line-height:1.6;font-size:14px;color:#746f87;margin:10px 0}
 .auth-card [role=alert]{color:#ad3449}
 label{display:block;font-weight:600;font-size:14px;margin:24px 0 8px}

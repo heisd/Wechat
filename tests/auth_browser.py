@@ -154,13 +154,19 @@ def exercise(browser, base):
     print('Login, registration, simulated recovery mail, invalid links, reset and logout passed')
 
 
-if __name__ == '__main__':
+def run_fixture(test):
     with tempfile.TemporaryDirectory() as out:
         subprocess.run(['node_modules/.bin/vite', 'build', '--outDir', out], check=True,
                        env=dict(os.environ, VITE_SUPABASE_URL=AUTH, VITE_SUPABASE_ANON_KEY='fixture'))
+        previous = os.getcwd()
         os.chdir(out)
         with ThreadingHTTPServer(('127.0.0.1', 0), Static) as server, sync_playwright() as pw:
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            exercise(pw.chromium.launch(executable_path=shutil.which('chromium')),
+            test(pw.chromium.launch(executable_path=shutil.which('chromium')),
                      f'http://127.0.0.1:{server.server_port}')
             server.shutdown()
+        os.chdir(previous)
+
+
+if __name__ == '__main__':
+    run_fixture(exercise)
