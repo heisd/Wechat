@@ -46,7 +46,7 @@ function save(date:string){
 article,form{display:flex;align-items:center;gap:10px}
 article{padding:12px 0;border-top:1px solid #eeeaf5}
 time{color:#7156b6;font-variant-numeric:tabular-nums;min-width:110px}
-.story{flex:1;text-align:left;min-width:0;overflow-wrap:anywhere}
+.story{background:transparent;flex:1;text-align:left;min-width:0;overflow-wrap:anywhere}
 .story:hover b{color:#7156b6}
 .story small{display:block;margin-top:5px}
 form{flex:1;flex-wrap:wrap}

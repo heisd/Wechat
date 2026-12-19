@@ -1,1 +1,26 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#f6f8fb"><meta name="description" content="拾语，将聊天里的点滴变成看得见的回忆。"><title>拾语 · 微信聊天洞察</title></head><body><div id="app"></div><script type="module" src="/src/main.ts"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f7f8fc">
+  <meta name="description" content="拾语，将聊天里的点滴变成看得见的回忆。">
+  <title>拾语 · 微信聊天洞察</title>
+  <script>
+    // Paint the selected background before the Vue bundle loads.
+    (() => {
+      let theme;
+      try { theme = localStorage.getItem('shiyu-theme'); } catch {}
+      const root = document.documentElement;
+      const system = !theme || theme === 'system';
+      const dark = theme === 'dark' || theme === 'night' || (system && matchMedia('(prefers-color-scheme: dark)').matches);
+      if (!system && theme !== 'light' && theme !== 'dark') root.dataset.palette = theme;
+      root.dataset.theme = dark ? 'dark' : 'light';
+    })();
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
