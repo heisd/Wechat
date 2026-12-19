@@ -15,7 +15,7 @@ import CallStats from './components/CallStats.vue';
 import {useAnalysis} from './lib/useAnalysis';
 import {useMessageFilter} from './lib/useMessageFilter';
 import {readImport,backupLimit} from './lib/readImport';
-import {useCloudRecords,supabase} from './lib/cloud';
+import {useCloudRecords,supabase,signOut,provider,usingNeon} from './lib/cloud';
 defineProps<{userEmail:string}>();
 const conversation=shallowRef<Conversation>(demoConversation()),page=ref(location.pathname==='/download'?'downloads':'overview'),modal=ref(''),notice=ref(''),busy=ref(false),error=ref(''),mobile=ref(false),importName=ref(''),file=ref<File|null>(null),input=ref<HTMLInputElement>();
 const {cloudRows,loadRecords,saveRecord,readRecord,deleteRecord,invalidate}=useCloudRecords();
@@ -232,7 +232,7 @@ async function importFile(){
 }
 async function logout(){
  invalidate();
- const result=await supabase?.auth.signOut();
+ const result=await signOut();
  if(result?.error)toast('退出失败，请检查网络后重试。');
 }
 async function navigate(id:string){if(id!==page.value)window.scrollTo(0,0);page.value=id;mobile.value=false;const path=id==='downloads'?'/download':'/';if(location.pathname!==path)history.pushState({page:id},'',path);if(id==='cloud'){error.value='';busy.value=true;try{await loadRecords();}catch(e){error.value=(e as Error).message;}finally{busy.value=false;}}}
@@ -329,7 +329,7 @@ onUnmounted(clearAssets);
 <button class="copy" :disabled="busy" @click="localAction('load',key)">打开 {{key}}</button>
 <button class="icon-button" :aria-label="'删除快照 '+key" :disabled="busy" @click="localAction('remove',key)"><Trash2 :size="16"/></button>
 </div>
-</article><article class="panel"><ShieldCheck :size="26"/><h2>数据与你</h2><p>导入文件先在浏览器内存中解析。点击保存到云端后，消息文字、转写、正文及附件信息才会上传到 Supabase；附件原文件仅在本机使用。刷新后需重新关联附件。匿名报告省略聊天名和词云，用编号代替参与者姓名。</p><p>云端使用 Supabase 登录和行级访问策略，隔离不同账号的数据。演示记录均为虚构数据。</p><button class="button subtle" :disabled="busy" @click="save">保存当前记录到云端</button></article><article class="panel"><Upload :size="26"/><h2>支持哪些格式？</h2><p>支持 UTF-8 编码的 JSON 和 TXT，单文件不超过 5 MB、50,000 条消息。使用你已有的工具导出后，再导入本站。</p><p>支持文字、图片、语音和文件消息，可关联本地附件预览或下载。不直接读取微信加密数据库或备份，不自动识字或转写语音。</p><button class="button subtle" @click="open('import')">查看格式示例</button></article><article class="panel"><Settings2 :size="26"/><h2>连接状态</h2><p>Supabase：{{supabase?'已配置':'未配置'}}<br>账号：{{userEmail}}</p><p>前端部署 Vercel，/api 代理至 Render。详细步骤见项目 README。</p><button class="button subtle" @click="logout">退出登录</button></article><article class="panel"><Sparkles :size="26"/><h2>关于分析</h2><p>统计基于所选时间段，不调用外部 AI 服务。图表使用浏览器所在时区；最近 7 / 30 天含最后一条可见消息所在的自然日。</p><p>关键词包含消息文字和已有转写 / 提取正文，不计附件文件名或占位符。文字字符数仅统计文字消息；关键词在本机分词，保留重复出现的中文短句，过滤常见独立应答、链接、通话状态和表情名。撤回通知不进入这些统计和聊天记录。通话页按一次通话合并同一个 roomid，最长时长取该次记录上的时间。</p><button class="button subtle" @click="showDemo()">重新体验演示数据</button></article></section>
+</article><article class="panel"><ShieldCheck :size="26"/><h2>数据与你</h2><p>导入文件先在浏览器内存中解析。点击保存到云端后，消息文字、转写、正文及附件信息才会上传到 {{provider}}；附件原文件仅在本机使用。刷新后需重新关联附件。匿名报告省略聊天名和词云，用编号代替参与者姓名。</p><p>云端使用 {{provider}} 登录和行级访问策略，隔离不同账号的数据。演示记录均为虚构数据。</p><button class="button subtle" :disabled="busy" @click="save">保存当前记录到云端</button></article><article class="panel"><Upload :size="26"/><h2>支持哪些格式？</h2><p>支持 UTF-8 编码的 JSON 和 TXT，单文件不超过 5 MB、50,000 条消息。使用你已有的工具导出后，再导入本站。</p><p>支持文字、图片、语音和文件消息，可关联本地附件预览或下载。不直接读取微信加密数据库或备份，不自动识字或转写语音。</p><button class="button subtle" @click="open('import')">查看格式示例</button></article><article class="panel"><Settings2 :size="26"/><h2>连接状态</h2><p>{{provider}}：{{usingNeon||supabase?'已配置':'未配置'}}<br>账号：{{userEmail}}</p><p>前端部署 Vercel，/api 代理至 Render。详细步骤见项目 README。</p><button class="button subtle" @click="logout">退出登录</button></article><article class="panel"><Sparkles :size="26"/><h2>关于分析</h2><p>统计基于所选时间段，不调用外部 AI 服务。图表使用浏览器所在时区；最近 7 / 30 天含最后一条可见消息所在的自然日。</p><p>关键词包含消息文字和已有转写 / 提取正文，不计附件文件名或占位符。文字字符数仅统计文字消息；关键词在本机分词，保留重复出现的中文短句，过滤常见独立应答、链接、通话状态和表情名。撤回通知不进入这些统计和聊天记录。通话页按一次通话合并同一个 roomid，最长时长取该次记录上的时间。</p><button class="button subtle" @click="showDemo()">重新体验演示数据</button></article></section>
 <footer><span>拾语 · 让对话，留下回响</span><span>{{isDemo?'当前为虚构演示数据':'当前记录在本次会话中打开'}} · 用心记录每一次连接</span></footer></main></div>
 <div class="toast" v-if="notice" role="status"><Check :size="17"/>{{notice}}</div>
 <div class="modal-backdrop" v-if="modal" @click.self="!busy&&(modal='')"><section class="modal" role="dialog" aria-modal="true" aria-label="导入聊天记录"><button class="modal-close icon-button" :disabled="busy" @click="modal=''" aria-label="关闭"><X :size="21"/></button><span class="modal-icon"><Upload :size="26"/></span><h2>导入我的聊天</h2><p class="modal-subtitle">先选导出的聊天文件，有媒体需要预览时再选附件。</p><form @submit.prevent="importFile"><p class="import-download-tip">还没导出？<button type="button" @click="openExportGuide">查看 Windows 导出指南 <Download :size="13"/></button></p><input ref="input" class="hidden" type="file" accept=".json,.txt" @change="selectFile"/><button type="button" class="upload-area" @click="input?.click()"><Upload :size="27"/><b>{{file?.name||'选择已导出的聊天文件'}}</b><span>JSON / TXT · 普通文件最大 5 MB · 最多 50,000 条</span></button>

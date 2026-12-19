@@ -1,6 +1,6 @@
 # 拾语 · 微信聊天洞察
 
-Vue 3 + TypeScript + Vite / Python FastAPI / Supabase Auth + Postgres。
+Vue 3 + TypeScript + Vite / Python FastAPI / Supabase Auth + Postgres，或 [Neon Auth + PostgreSQL](neon/README.md)。下文默认使用 Supabase。
 
 ## 外观主题
 

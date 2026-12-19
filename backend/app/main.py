@@ -11,6 +11,8 @@ from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from . import neon
+
 load_dotenv()
 app = FastAPI(title="拾语 API", version="0.1.0")
 security = HTTPBearer()
@@ -37,6 +39,8 @@ def config():
     return url, key
 
 async def identity(credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)]):
+    if neon.enabled():
+        return await neon.identity(credentials.credentials)
     url, key = config()
     headers = {"apikey": key, "Authorization": f"Bearer {credentials.credentials}"}
     try:
@@ -148,14 +152,20 @@ async def database(method, resource, user, **kwargs):
 
 @app.get("/api/health")
 def health():
+    if neon.enabled():
+        return {"status": "ok" if neon.configured() else "unconfigured", "configured": neon.configured(), "provider": "neon"}
     return {"status": "ok", "configured": bool(os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_ANON_KEY"))}
 
 @app.get("/api/conversations")
 async def list_conversations(user=Depends(identity)):
+    if neon.enabled():
+        return await neon.conversations(user, "list")
     return await database("GET", "conversations?select=id,name,created_at,message_count&order=created_at.desc&limit=100", user)
 
 @app.get("/api/conversations/{conversation_id}")
 async def get_conversation(conversation_id: UUID, user=Depends(identity)):
+    if neon.enabled():
+        return await neon.conversations(user, "read", conversation_id)
     rows = await database("GET", f"conversations?id=eq.{conversation_id}&select=*", user)
     if not rows:
         raise HTTPException(404, "记录不存在")
@@ -170,8 +180,12 @@ async def create_conversation(body: Conversation, user=Depends(identity)):
             item.pop("call", None)
         messages.append(item)
     record = {"user_id": user["id"], "name": body.name, "messages": messages, "message_count": len(body.messages)}
+    if neon.enabled():
+        return await neon.conversations(user, "create", record=record)
     return (await database("POST", "conversations", user, json=record))[0]
 
 @app.delete("/api/conversations/{conversation_id}", status_code=204)
 async def delete_conversation(conversation_id: UUID, user=Depends(identity)):
+    if neon.enabled():
+        return await neon.conversations(user, "delete", conversation_id)
     await database("DELETE", f"conversations?id=eq.{conversation_id}", user)

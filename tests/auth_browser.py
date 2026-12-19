@@ -154,10 +154,10 @@ def exercise(browser, base):
     print('Login, registration, simulated recovery mail, invalid links, reset and logout passed')
 
 
-def run_fixture(test):
+def run_fixture(test, neon_url=''):
     with tempfile.TemporaryDirectory() as out:
         subprocess.run(['node_modules/.bin/vite', 'build', '--outDir', out], check=True,
-                       env=dict(os.environ, VITE_SUPABASE_URL=AUTH, VITE_SUPABASE_ANON_KEY='fixture'))
+                       env=dict(os.environ, VITE_NEON_AUTH_URL=neon_url, VITE_SUPABASE_URL=AUTH, VITE_SUPABASE_ANON_KEY='fixture'))
         previous = os.getcwd()
         os.chdir(out)
         with ThreadingHTTPServer(('127.0.0.1', 0), Static) as server, sync_playwright() as pw:
