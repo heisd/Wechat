@@ -2,7 +2,36 @@ import {ref} from 'vue';
 import {parseRecords,type Conversation} from './data';
 import { createClient } from '@supabase/supabase-js';
 const url = import.meta.env.VITE_SUPABASE_URL; const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
-export const supabase = url && key ? createClient(url,key) : null;
+const callback = new URLSearchParams(location.hash.slice(1));
+export const resetting = location.pathname === '/reset-password' || callback.get('type') === 'recovery';
+export const supabase = url && key ? createClient(url,key,{
+ auth:{detectSessionInUrl:!resetting}
+}) : null;
+
+// Never persist a recovery session or broadcast it to signed-in tabs.
+const expiry = Number(callback.get('expires_at') ?? (Date.now()/1000 + Number(callback.get('expires_in'))));
+export function recoveryActive(){
+ return callback.get('type')==='recovery' && !callback.has('error') &&
+  !!callback.get('access_token') && !!callback.get('refresh_token') &&
+  Number.isFinite(expiry) && expiry>Date.now()/1000;
+}
+export const recovery = resetting && recoveryActive() && url && key ? createClient(url,key,{
+ auth:{storageKey:'shiyu-recovery',persistSession:false,autoRefreshToken:false}
+}) : null;
+
+export async function verifyRecovery(){
+ try{
+  if(!recovery)return null;
+  const {data:{session}}=await recovery.auth.getSession();
+  if(!session || !recoveryActive() ||
+     session.access_token!==callback.get('access_token') || !session.expires_at ||
+     session.expires_at<=Date.now()/1000)return null;
+  const {data,error}=await recovery.auth.getUser(session.access_token);
+  return error ? null : data.user;
+ }finally{
+  history.replaceState(null,'','/reset-password');
+ }
+}
 export async function api(path: string, init: RequestInit = {}) {
  const session = await supabase?.auth.getSession(); const token = session?.data.session?.access_token;
  if (!token) throw new Error('请先登录再使用云端功能');

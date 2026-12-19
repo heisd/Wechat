@@ -1,28 +1,27 @@
-"""Run python3 tests/theme_browser.py after npm run build with Playwright and Chromium."""
-import shutil
-import threading
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from playwright.sync_api import sync_playwright, expect
-
-
-class Static(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory='dist', **kwargs)
-
-    def do_GET(self):
-        if self.path == '/download':
-            self.path = '/index.html'
-        super().do_GET()
-
-    def log_message(self, *args):
-        pass
+"""Run python3 tests/theme_browser.py with Playwright and Chromium."""
+from playwright.sync_api import expect
+from auth_browser import AUTH, USER, SESSION, run_fixture
 
 
 def exercise(browser, url):
     page = browser.new_context(color_scheme='light', viewport={'width': 1360, 'height': 900}).new_page()
     errors = []
     page.on('pageerror', lambda exc: errors.append(str(exc)))
+    def mock(route):
+        if route.request.url.startswith(url + '/'):
+            return route.continue_()
+        if route.request.url.startswith(AUTH + '/auth/v1/token?'):
+            return route.fulfill(json=SESSION)
+        if route.request.url == AUTH + '/auth/v1/user':
+            return route.fulfill(json=USER)
+        return route.abort()
+
+    page.context.route('**/*', mock)
     page.goto(url)
+    page.locator('#login-email').fill(USER['email'])
+    page.locator('#login-password').fill('fakePass1')
+    page.locator('.submit').click()
+    page.locator('.shell').wait_for()
     root = page.locator('html')
     picker = page.locator('.theme-picker')
     dialog = page.get_by_role('dialog')
@@ -75,6 +74,7 @@ def exercise(browser, url):
     page.locator('.calendar').first.wait_for()
     other = page.context.new_page()
     other.goto(url + '/download')
+    other.locator('.shell').wait_for()
     expect(other.locator('html')).to_have_attribute('data-palette', 'night')
     page.set_viewport_size({'width': 320, 'height': 740})
     picker.click()
@@ -97,8 +97,4 @@ def exercise(browser, url):
 
 
 if __name__ == '__main__':
-    with ThreadingHTTPServer(('127.0.0.1', 0), Static) as server, sync_playwright() as pw:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        exercise(pw.chromium.launch(executable_path=shutil.which('chromium')),
-                 f'http://127.0.0.1:{server.server_port}')
-        server.shutdown()
+    run_fixture(exercise)
