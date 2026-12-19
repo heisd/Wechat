@@ -14,6 +14,19 @@ const choices=[
 ] as const;
 type Theme=typeof choices[number]['id'];
 const key='shiyu-theme';
+const fontKey='shiyu-font';
+const fonts={auto:'随主题',sans:'黑体',serif:'宋体'};
+type Font=keyof typeof fonts;
+const font=ref<Font>('auto');
+
+function setFont(value:Font){
+ font.value=value;
+ document.documentElement.dataset.font=value;
+}
+function chooseFont(value:Font){
+ setFont(value);
+ try{localStorage.setItem(fontKey,value);}catch{/* Keep the in-memory choice. */}
+}
 const system=window.matchMedia('(prefers-color-scheme: dark)');
 const preference=ref<Theme>('system');
 const current=computed(()=>choices.find(choice=>choice.id===preference.value)!);
@@ -30,7 +43,11 @@ function apply(){
 }
 function restore(){
  let value:string|null=null;
- try{value=localStorage.getItem(key);}catch{/* Storage may be disabled. */}
+ try{
+  value=localStorage.getItem(key);
+  const stored=localStorage.getItem(fontKey);
+  setFont(stored==='sans'||stored==='serif'?stored:'auto');
+ }catch{/* Storage may be disabled. */}
  preference.value=choices.find(choice=>choice.id===value)?.id??'system';
  apply();
 }
@@ -41,7 +58,7 @@ function choose(id:Theme){
  dialog.value?.close();
 }
 function sync(event:StorageEvent){
- if(event.key===key||event.key===null)restore();
+ if(event.key===key||event.key===fontKey||event.key===null)restore();
 }
 
 restore();
@@ -72,12 +89,26 @@ onUnmounted(()=>{
      <Check v-if="preference===choice.id" :size="16" class="selected"/>
     </button>
    </div>
+   <div class="font-row" role="group" aria-label="阅读字体">
+    <b>阅读字体</b>
+    <button v-for="(label,id) in fonts" :key="id" :aria-pressed="font===id"
+     :class="id" @click="chooseFont(id)">{{label}}</button>
+   </div>
+   <div class="font-preview">在对话里，发现我们的故事。</div>
    <p>仅保存在此浏览器，随时可以更换。</p>
   </section>
  </dialog>
 </template>
 
 <style scoped>
+.font-row{display:flex;align-items:center;gap:4px;margin-top:20px;font-size:14px}
+.font-row b{margin-right:auto}
+.font-row button{background:transparent;border-radius:9px;padding:0 9px;min-height:44px}
+.font-row button[aria-pressed=true]{background:var(--tint,#f0edfb);color:var(--accent,#604aa0);font-weight:700}
+.serif{font-family:var(--serif)}
+.sans{font-family:var(--sans)}
+.font-preview{font:500 17px/1.8 var(--reading);color:var(--text);margin-top:12px;text-align:center}
+@media(max-width:370px){.font-row button{padding:0 6px}}
 .theme-picker,.themes button,.theme-heading{display:flex;align-items:center;gap:8px}
 .theme-picker{justify-content:center;min-width:106px;min-height:36px;border-radius:12px;background:var(--tint,#f0edfb);color:var(--accent,#604aa0);font-size:13px}
 dialog{width:min(400px,94vw);padding:0;border:0;border-radius:22px;background:var(--surface,#fff);color:inherit;box-shadow:0 20px 80px #12112838}

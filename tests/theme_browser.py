@@ -41,16 +41,36 @@ def exercise(browser, url):
     choose('深色')
     page.emulate_media(color_scheme='light')
     expect(root).to_have_attribute('data-theme', 'dark')
+    def style(selector, prop):
+        return page.locator(selector).first.evaluate('(el, prop) => getComputedStyle(el)[prop]', prop)
+
+    headings, captions, bodies = set(), set(), set()
     backgrounds, bars, words = set(), set(), set()
     for label in ['海盐蓝', '松林绿', '桃花粉', '琥珀橙', '星夜紫']:
         choose(label)
+        headings.add(style('h1', 'color'))
+        captions.add(style('.page-title p', 'color'))
+        bodies.add(style('html', 'color'))
+        assert ('Serif' in style('.story b', 'fontFamily')) == (label in ['松林绿', '琥珀橙', '星夜紫'])
         backgrounds.add(root.evaluate('el => getComputedStyle(el).backgroundColor'))
         bars.add(page.locator('.bars i').first.evaluate('el => getComputedStyle(el).backgroundImage'))
         words.add(page.locator('.word-cloud button').first.evaluate('el => getComputedStyle(el).color'))
+    assert len(headings) == len(captions) == len(bodies) == 5
     assert len(backgrounds) == len(bars) == len(words) == 5
     page.reload()
     expect(root).to_have_attribute('data-palette', 'night')
     expect(root).to_have_attribute('data-theme', 'dark')
+    page.locator('nav button').filter(has_text='聊天记录').click()
+    assert style('.message-row p', 'fontSize') == '16px'
+    assert 'Serif' in style('.message-row p', 'fontFamily')
+    picker.click()
+    dialog.get_by_role('button', name='黑体', exact=True).click()
+    assert 'Sans' in style('.font-preview', 'fontFamily')
+    assert 'Sans' in style('.message-row p', 'fontFamily')
+    page.keyboard.press('Escape')
+    page.reload()
+    expect(root).to_have_attribute('data-font', 'sans')
+    assert 'Sans' in style('h1', 'fontFamily')
     page.locator('nav button').filter(has_text='回忆手记').click()
     page.locator('.calendar').first.wait_for()
     other = page.context.new_page()
@@ -61,6 +81,10 @@ def exercise(browser, url):
     expect(dialog).to_be_visible()
     assert dialog.evaluate('el => el.scrollWidth <= el.clientWidth')
     assert page.locator('header').evaluate('el => el.scrollWidth <= el.clientWidth')
+    dialog.get_by_role('button', name='宋体', exact=True).click()
+    expect(other.locator('html')).to_have_attribute('data-font', 'serif')
+    dialog.get_by_role('button', name='随主题', exact=True).click()
+    expect(other.locator('html')).to_have_attribute('data-font', 'auto')
     page.keyboard.press('Escape')
     expect(dialog).to_be_hidden()
     choose('松林绿')
@@ -69,7 +93,7 @@ def exercise(browser, url):
     page.emulate_media(color_scheme='dark')
     expect(root).to_have_attribute('data-theme', 'dark')
     assert not errors, errors
-    print('8 themes, charts, reload, system changes, mobile dialog and cross-tab sync passed')
+    print('8 themes, typography, charts, reload, system changes, mobile dialog and cross-tab sync passed')
 
 
 if __name__ == '__main__':

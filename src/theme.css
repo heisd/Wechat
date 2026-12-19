@@ -1,4 +1,12 @@
 :root {
+  --sans: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
+  --reading: var(--sans);
+  --text: #353448;
+  --heading: #453671;
+  --secondary: #625a77;
+  font-family: var(--sans);
+  color: var(--text);
   --heat-empty: #f0edf8;
   --word-0: #7156b6;
   --word-1: #397865;
@@ -17,6 +25,7 @@
   --raised: #2a2d3e;
   --line: #3c3f54;
   --text: #f1effb;
+  --heading: #e1d9ff;
   --secondary: #c2c2d6;
   --accent: #c9baff;
   --tint: #373052;
@@ -44,7 +53,7 @@
 [data-theme="dark"] :is(.stat strong,.breadcrumbs b,.people-list b,.media-type-grid strong,
 .call-list b,.download-guide li b,.empty h3,.download-unreleased b,.toast) { color: var(--text) }
 
-:root:is([data-palette],[data-theme="dark"]) :is(.brand small,.workspace small,.workspace>svg,.caption,nav button,
+:root[data-theme] :is(.brand small,.workspace small,.workspace>svg,.caption,nav button,
 nav small,.memory p,.profile small,.profile>svg,.breadcrumbs,.privacy,.icon-button,.eyebrow,
 .page-title p,.conversation-info small,.select-wrap,.stat-top,.stat strong small,.stat p,
 .panel-heading p,.legend,.muted,.axis,.chart-dates,.donut small,.people-list>div,.people-list small,
@@ -91,6 +100,10 @@ nav small,.memory p,.profile small,.profile>svg,.breadcrumbs,.privacy,.icon-butt
 
 /* The preview buttons share the page palettes. */
 [data-palette="sea"] {
+  --heading: #103f73;
+  --text: #1e3853;
+  --secondary: #415f7c;
+  --reading: var(--sans);
   --page: #edf6fe;
   --tint: #d9edff;
   --brand: #226bc1;
@@ -100,6 +113,10 @@ nav small,.memory p,.profile small,.profile>svg,.breadcrumbs,.privacy,.icon-butt
   --line: #d6e6f4;
 }
 [data-palette="pine"] {
+  --heading: #124d39;
+  --text: #1b3d32;
+  --secondary: #426455;
+  --reading: var(--serif);
   --page: #eff7f1;
   --tint: #d7efe2;
   --brand: #23775d;
@@ -109,6 +126,10 @@ nav small,.memory p,.profile small,.profile>svg,.breadcrumbs,.privacy,.icon-butt
   --line: #d5e7de;
 }
 [data-palette="peach"] {
+  --heading: #862548;
+  --text: #542a3d;
+  --secondary: #805066;
+  --reading: var(--sans);
   --page: #fff3f6;
   --tint: #ffdfeb;
   --brand: #bc426e;
@@ -118,6 +139,10 @@ nav small,.memory p,.profile small,.profile>svg,.breadcrumbs,.privacy,.icon-butt
   --line: #f3dce5;
 }
 [data-palette="amber"] {
+  --heading: #783708;
+  --text: #4e331e;
+  --secondary: #765333;
+  --reading: var(--serif);
   --page: #fff7ea;
   --tint: #ffe7bf;
   --brand: #ae5013;
@@ -127,6 +152,10 @@ nav small,.memory p,.profile small,.profile>svg,.breadcrumbs,.privacy,.icon-butt
   --line: #f2e1ca;
 }
 :root[data-palette="night"], [data-palette="night"] {
+  --heading: #ead6ff;
+  --text: #f3ecff;
+  --secondary: #d3c4e9;
+  --reading: var(--serif);
   --page: #171125;
   --surface: #271f3b;
   --raised: #35294b;
@@ -137,7 +166,6 @@ nav small,.memory p,.profile small,.profile>svg,.breadcrumbs,.privacy,.icon-butt
   --heat: 180,135,255;
   --line: #514066;
   --heat-empty: #382e50;
-  --secondary: #cec6df;
 }
 
 :root[data-palette] {
@@ -148,11 +176,10 @@ nav small,.memory p,.profile small,.profile>svg,.breadcrumbs,.privacy,.icon-butt
 }
 
 :root[data-theme=light][data-palette] {
-  color: color-mix(in srgb,var(--accent) 38%,#242636);
+
   --surface: #fff;
   --raised: var(--page);
   --heat-empty: var(--tint);
-  --secondary: color-mix(in srgb,var(--accent) 32%,#636573);
 }
 :root[data-palette] .shell * {
   border-color: var(--line);
@@ -185,3 +212,48 @@ nav small,.memory p,.profile small,.profile>svg,.breadcrumbs,.privacy,.icon-butt
 }
 :root[data-palette] .bars button:hover i { background: var(--brand) }
 :root[data-palette] :focus-visible { outline-color: var(--accent) }
+
+/* Reading preferences leave interface controls and tabular figures in sans. */
+:root[data-font="sans"] { --reading: var(--sans) }
+:root[data-font="serif"] { --reading: var(--serif) }
+:root[data-theme] :is(.brand,h1,h2,h3,.story b,.conversation-info b,.stat strong,
+.message-meta b,.call-list b,.people-list b,.download-guide li b) {
+  color: var(--heading);
+}
+:root[data-theme] :is(h1,h2,h3,.story b,.message-row p,.derived-text,.annual,.memory-grid article) {
+  font-family: var(--reading);
+}
+:root[data-theme] :is(.message-row p,.derived-text,.settings-grid p,.download-guide p,.download-intro p) {
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.85;
+  letter-spacing: .015em;
+}
+:root[data-theme] h1 {
+  font-size: clamp(1.375rem,2.1vw,1.875rem);
+  font-weight: 700;
+  letter-spacing: .035em;
+  text-wrap: balance;
+}
+:root[data-theme] .panel h2,.story b {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.55;
+}
+:root[data-theme] :is(.page-title p,.panel-heading p,.story small,.stat-top,
+.conversation-info small,.settings-grid label,.field,.modal-subtitle,.download-card-heading p) {
+  font-size: .875rem;
+  line-height: 1.7;
+}
+:root[data-theme] :is(.message-meta time,.stat p,.word-note,.chart-note,.memory p,h2>span) {
+  font-size: .8125rem;
+  line-height: 1.6;
+  color: var(--secondary);
+}
+:root[data-theme] :is(.message-meta,.story,.conversation-info,.panel-heading) {
+  overflow-wrap: anywhere;
+}
+:root[data-theme] .story:hover b { color: var(--accent,#654ba6); text-decoration: underline }
+:root[data-theme] nav button.active { color: var(--accent,#64489e) }
+:root[data-theme] .primary { background-color: var(--brand,#7054c4); color: white }
+:root[data-theme] .stat strong { font-variant-numeric: tabular-nums }
