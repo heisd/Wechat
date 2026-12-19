@@ -2,7 +2,7 @@
 import {defineAsyncComponent, onBeforeUnmount, ref, shallowRef} from 'vue';
 import type {Session, User} from '@supabase/supabase-js';
 import {ArrowRight, Eye, EyeOff, MessagesSquare} from 'lucide-vue-next';
-import {supabase,recovery,recoveryActive,resetting,verifyRecovery} from './lib/cloud';
+import {neonAuth,supabase,recovery,recoveryActive,resetting,verifyRecovery} from './lib/cloud';
 
 const Workspace=defineAsyncComponent(()=>import('./App.vue'));
 const screens={
@@ -13,8 +13,8 @@ const screens={
 };
 type Mode=keyof typeof screens;
 const mode=ref<Mode>('login');
-const user=shallowRef<User|null>(null);
-const checking=ref(!!supabase);
+const user=shallowRef<Pick<User,'id'|'email'>|null>(null);
+const checking=ref(!!supabase||!!neonAuth);
 const email=ref('');
 const password=ref('');
 const confirmation=ref('');
@@ -74,17 +74,47 @@ function invalidLink(){
  error.value='重置链接无效或已过期，请重新申请。';
 }
 
-if(resetting){
+let resetToken='';
+async function refreshNeon(){
+ if(!neonAuth||resetting)return;
+ const current=++version;
+ try{
+  const result=await (await neonAuth).getSession();
+  if(current!==version)return;
+  user.value=result.data?.user??null;
+  if(result.error)error.value='登录状态验证失败，请重试。';
+ }catch{
+  if(current===version){
+   user.value=null;
+   error.value='认证服务暂时不可用。';
+  }
+ }finally{
+  if(current===version)checking.value=false;
+ }
+}
+
+if(!resetting&&sessionStorage.getItem('shiyu-password-updated')){
+ sessionStorage.removeItem('shiyu-password-updated');
+ notice.value='密码已更新，请使用新密码登录。';
+}
+if(resetting&&neonAuth){
+ const query=new URLSearchParams(location.search);
+ resetToken=query.get('token')??'';
+ history.replaceState(null,'','/reset-password');
+ if(resetToken&&!query.has('error'))switchMode('reset');
+ else invalidLink();
+ checking.value=false;
+}else if(resetting){
  verifyRecovery().then(account=>{
   if(!account?.email)return invalidLink();
   user.value=account;
   switchMode('reset');
  }).catch(invalidLink).finally(()=>{checking.value=false;});
+}else if(neonAuth){
+ void refreshNeon();
+ window.addEventListener('focus',refreshNeon);
+ onBeforeUnmount(()=>window.removeEventListener('focus',refreshNeon));
 }else if(supabase){
- if(sessionStorage.getItem('shiyu-password-updated')){
-  sessionStorage.removeItem('shiyu-password-updated');
-  notice.value='密码已更新，请使用新密码登录。';
- }
  const listener=supabase.auth.onAuthStateChange((_,session)=>{void verify(session);});
  onBeforeUnmount(()=>{
   version++;
@@ -92,9 +122,23 @@ if(resetting){
  });
 }
 
+const recoveryNotice='如果该邮箱已注册，请查收重置邮件。如未收到，请稍后重试。';
+
+// The Neon SDK can throw a normalized AuthApiError instead of returning {error}.
+function neonFailure(reason:unknown){
+ const {code,status}=(reason??{}) as {code?:string;status?:number};
+ if(mode.value==='forgot'&&status&&status>=400&&status<500){
+  notice.value=recoveryNotice;
+ }else if(mode.value==='reset'&&(status===401||['bad_jwt','INVALID_TOKEN','TOKEN_EXPIRED'].includes(code??''))){
+  invalidLink();
+ }else{
+  error.value=failure({code,status});
+ }
+}
+
 function failure({code,status}:{code?:string;status?:number}){
  if(status===429)return '请求过于频繁，请稍后再试。';
- if(code==='email_not_confirmed')return '请先打开邮箱中的确认链接，再登录。';
+ if(code==='email_not_confirmed'||code==='EMAIL_NOT_VERIFIED')return '请先打开邮箱中的确认链接，再登录。';
  if(code==='user_already_exists')return '这个邮箱已注册，请返回登录。';
  if(code==='same_password')return '请选择与原密码不同的新密码。';
  if(code==='weak_password')return '密码强度不足，请使用更长的密码并组合字母和数字。';
@@ -108,12 +152,22 @@ function failure({code,status}:{code?:string;status?:number}){
 }
 
 async function finishReset(){
- if(!supabase||!recovery)return;
+ if(!neonAuth&&(!supabase||!recovery))return;
  busy.value=true;
  try{
-  const resetLogout=await recovery.auth.signOut();
-  const localLogout=await supabase.auth.signOut({scope:'local'});
-  if(resetLogout.error||localLogout.error)throw Error();
+  if(neonAuth){
+   const client=await neonAuth;
+   try{
+    const result=await client.signOut();
+    if(result.error)throw result.error;
+   }catch(reason){
+    if((reason as {status?:number})?.status!==401)throw reason;
+   }
+  }else if(recovery&&supabase){
+   const resetLogout=await recovery.auth.signOut();
+   const localLogout=await supabase.auth.signOut({scope:'local'});
+   if(resetLogout.error||localLogout.error)throw Error();
+  }
   sessionStorage.setItem('shiyu-password-updated','1');
   location.replace('/');
  }catch{
@@ -123,8 +177,36 @@ async function finishReset(){
  }
 }
 
+async function submitNeon(){
+ if(!neonAuth)return;
+ const client=await neonAuth;
+ const address=email.value.trim();
+ if(mode.value==='forgot'){
+  const result=await client.requestPasswordReset({email:address,redirectTo:location.origin+'/reset-password'});
+  if(result.error)return neonFailure(result.error);
+  notice.value=recoveryNotice;
+ }else if(mode.value==='reset'){
+  if(!resetToken)return invalidLink();
+  const result=await client.resetPassword({token:resetToken,newPassword:password.value});
+  if(result.error)return neonFailure(result.error);
+  resetToken='';
+  updated.value=true;
+  password.value=confirmation.value='';
+  await finishReset();
+ }else{
+  const credentials={email:address,password:password.value,callbackURL:location.origin+location.pathname};
+  const signup=mode.value==='signup';
+  const result=signup?await client.signUp.email({...credentials,name:'拾语用户'}):await client.signIn.email(credentials);
+  if(result.error){error.value=failure(result.error);return;}
+  switchMode('login');
+  await refreshNeon();
+  if(!user.value&&signup)notice.value='请查收确认邮件，完成验证后登录。';
+  else if(!user.value&&!error.value)error.value='未能建立登录会话，请检查浏览器 Cookie 设置。';
+ }
+}
+
 async function submit(){
- if(!supabase||busy.value)return;
+ if(busy.value)return;
  error.value='';
  notice.value='';
  if(mode.value==='reset'&&password.value!==confirmation.value){
@@ -133,13 +215,15 @@ async function submit(){
  }
  busy.value=true;
  try{
+  if(neonAuth)return await submitNeon();
+  if(!supabase)return;
   const redirectTo=location.origin+location.pathname;
   if(mode.value==='forgot'){
    const {error:sendError}=await supabase.auth.resetPasswordForEmail(email.value.trim(),{
     redirectTo:location.origin+'/reset-password'
    });
    if(sendError&&(!sendError.status||sendError.status>=500))error.value=failure(sendError);
-   else notice.value='如果该邮箱已注册，请查收重置邮件。如未收到，请稍后重试。';
+   else notice.value=recoveryNotice;
    return;
   }
   if(mode.value==='reset'){
@@ -167,8 +251,9 @@ async function submit(){
    switchMode('login');
    notice.value='请查收确认邮件，完成验证后登录。如果已有账号，可直接登录。';
   }
- }catch{
-  error.value='暂时无法连接登录服务，请检查网络后重试。';
+ }catch(e){
+  if(neonAuth)return neonFailure(e);
+  error.value="暂时无法连接登录服务，请检查网络后重试。";
  }finally{
   busy.value=false;
  }
@@ -190,7 +275,7 @@ function back(){
   <section aria-labelledby="welcome-title" class="auth-card">
    <h1 id="welcome-title">{{updated?'密码已更新':screens[mode].title}}</h1>
    <p v-if="checking" role="status">正在验证登录状态…</p>
-   <p v-else-if="!supabase" role="alert">登录服务尚未配置，请联系管理员。</p>
+   <p v-else-if="!supabase&&!neonAuth" role="alert">登录服务尚未配置，请联系管理员。</p>
    <div v-else-if="updated">
     <p v-if="error" role="alert">{{error}}</p>
     <p v-else role="status">正在退出登录…</p>

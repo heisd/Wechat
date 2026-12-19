@@ -2,9 +2,19 @@ import {ref} from 'vue';
 import {parseRecords,type Conversation} from './data';
 import { createClient } from '@supabase/supabase-js';
 const url = import.meta.env.VITE_SUPABASE_URL; const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const authUrl=import.meta.env.VITE_NEON_AUTH_URL;
+export const usingNeon=!!authUrl;
+export const neonAuth=authUrl ? import('@neondatabase/auth').then(({createAuthClient})=>createAuthClient(authUrl)) : null;
+export const provider=usingNeon?'Neon':'Supabase';
+export async function signOut(){
+ if(!neonAuth)return supabase?.auth.signOut();
+ const result=await (await neonAuth).signOut();
+ if(!result.error)location.replace('/');
+ return result;
+}
 const callback = new URLSearchParams(location.hash.slice(1));
 export const resetting = location.pathname === '/reset-password' || callback.get('type') === 'recovery';
-export const supabase = url && key ? createClient(url,key,{
+export const supabase = !usingNeon && url && key ? createClient(url,key,{
  auth:{detectSessionInUrl:!resetting}
 }) : null;
 
@@ -15,7 +25,7 @@ export function recoveryActive(){
   !!callback.get('access_token') && !!callback.get('refresh_token') &&
   Number.isFinite(expiry) && expiry>Date.now()/1000;
 }
-export const recovery = resetting && recoveryActive() && url && key ? createClient(url,key,{
+export const recovery = resetting && recoveryActive() && !usingNeon && url && key ? createClient(url,key,{
  auth:{storageKey:'shiyu-recovery',persistSession:false,autoRefreshToken:false}
 }) : null;
 
@@ -33,7 +43,9 @@ export async function verifyRecovery(){
  }
 }
 export async function api(path: string, init: RequestInit = {}) {
- const session = await supabase?.auth.getSession(); const token = session?.data.session?.access_token;
+ const token = neonAuth
+  ? (await (await neonAuth).getSession()).data?.session?.token
+  : (await supabase?.auth.getSession())?.data.session?.access_token;
  if (!token) throw new Error('请先登录再使用云端功能');
  const response = await fetch('/api'+path,{...init,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...init.headers}});
  if (!response.ok) { const error = await response.json().catch(()=>({detail:'服务暂时不可用'})); throw new Error(typeof error.detail === 'string' ? error.detail : '请求参数校验失败'); }

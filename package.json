@@ -10,6 +10,7 @@
     "test": "node --test tests/analytics.test.mjs tests/downloads.test.mjs"
   },
   "dependencies": {
+    "@neondatabase/auth": "^0.6.0-beta",
     "@supabase/supabase-js": "^2.49.0",
     "lucide-vue-next": "^0.468.0",
     "qrcode": "^1.5.4",
