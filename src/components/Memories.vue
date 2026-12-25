@@ -80,50 +80,72 @@ function poster(){
 </script>
 <template>
 <section class="panel memories">
- <div class="memory-actions">
-  <button v-for="label in tabs" class="button" :class="tab===label?'primary':'subtle'" @click="tab=label;limit=24">{{label}}</button>
+ <div class="memories-toolbar">
+  <div class="segmented" role="tablist" aria-label="回忆视图">
+   <button v-for="label in tabs" :key="label" role="tab" :aria-selected="tab===label" :class="{active:tab===label}" @click="tab=label;limit=24">{{label}}</button>
+  </div>
+  <select v-if="rows.length&&(tab==='回忆日历'||tab==='回忆相册')" v-model="selectedMonth" aria-label="选择年月" class="plain-select" @change="limit=24"><option v-for="m in months">{{m}}</option></select>
  </div>
- <p v-if="!rows.length">暂无可回看的记录</p>
+ <p v-if="!rows.length" class="empty">暂无可回看的记录</p>
  <template v-else>
-  <select v-if="tab==='回忆日历'||tab==='回忆相册'" v-model="selectedMonth" aria-label="选择年月" class="plain-select" @change="limit=24"><option v-for="m in months">{{m}}</option></select>
   <div v-if="tab==='回忆日历'" class="calendar">
-   <b v-for="weekday in '一二三四五六日'">{{weekday}}</b>
-   <span v-for="i in (first.getDay()+6)%7"></span>
-   <button v-for="n in length" :disabled="!counts.has(date(n))" :aria-label="date(n)" @click="emit('day',date(n))">
+   <b v-for="weekday in '一二三四五六日'" :key="weekday">{{weekday}}</b>
+   <span v-for="i in (first.getDay()+6)%7" :key="'empty-'+i"></span>
+   <button v-for="n in length" :key="n" :disabled="!counts.has(date(n))" :aria-label="date(n)" @click="emit('day',date(n))">
     {{n}}<small v-if="counts.has(date(n))">{{counts.get(date(n))}} 条</small>
    </button>
   </div>
   <div v-else-if="tab==='年度回顾'" class="annual">
    <select v-model="year" aria-label="回顾年份" class="plain-select"><option v-for="y in years">{{y}}</option></select>
    <h2>{{summary[0]}}</h2>
-   <p v-for="line in summary.slice(1)">{{line}}</p>
-   <button class="button subtle" @click="emit('day',busiest![0])">重温这一天</button>
-   <button class="button primary" @click="poster">导出年度长图</button>
+   <p v-for="line in summary.slice(1)" :key="line">{{line}}</p>
+   <div class="annual-actions">
+    <button v-if="busiest" class="button subtle" @click="emit('day',busiest[0])">重温这一天</button>
+    <button class="button primary" @click="poster">导出年度长图</button>
+   </div>
   </div>
   <template v-else>
    <p v-if="!items.length" class="empty">{{tab==='收藏瞬间'?'在聊天记录中点击收藏，给回忆写下备注。':tab==='那年今日'?'往年的今天没有聊天记录。':'这个月没有图片或视频。'}}</p>
    <div class="memory-grid">
-    <article v-for="row in items.slice(0,limit)">
-     <b>{{notes.get(row)||row.sender}}</b> · {{dayOf(row)}}
+    <article v-for="(row,idx) in items.slice(0,limit)" :key="idx">
+     <div class="memory-card-head"><b>{{notes.get(row)||row.sender}}</b><span>{{dayOf(row)}}</span></div>
      <MediaMessage :message="row" :assets="assets"/>
      <button class="button subtle" @click="emit('context',row)">查看上下文</button>
     </article>
    </div>
-   <button v-if="items.length>limit" class="button subtle" @click="limit+=24">显示更多</button>
+   <button v-if="items.length>limit" class="button subtle load-more" @click="limit+=24">显示更多</button>
   </template>
  </template>
 </section>
 </template>
 <style scoped>
-.calendar,.memory-grid{display:grid;gap:10px;margin:20px auto;max-width:900px;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
-.calendar button,.memory-grid article,.annual{border-radius:12px;padding:16px 2px;background:#f2effc;color:#5e4e98;overflow-wrap:anywhere}
-.calendar button:disabled{background:#faf9fc;color:#aba6b7}
-.calendar button:hover:enabled{background:#dfd6ff}
-.calendar small{display:block;margin-top:5px}
-.memory-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));text-align:left}
-.memory-grid article{padding:16px;min-width:0}
-.memory-grid button,.annual button{margin:10px 4px}
-.annual{max-width:560px;text-align:center;margin:auto;background:linear-gradient(140deg,#f3edff,#e4f6ee);line-height:2.4}
-.annual h2{margin:20px}
-@media(max-width:600px){.calendar{gap:3px;font-size:12px}}
+.memories-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.segmented{display:inline-flex;align-items:center;gap:4px;padding:4px;border-radius:var(--radius-md);background:var(--raised);border:1px solid var(--line);max-width:100%;overflow-x:auto}
+.segmented button{background:transparent;color:var(--secondary);font-size:13px;font-weight:500;padding:8px 14px;min-height:36px;border-radius:10px;white-space:nowrap}
+.segmented button:hover:not(.active){color:var(--text)}
+.segmented button.active{background:var(--surface);color:var(--accent);font-weight:650;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.calendar,.memory-grid{display:grid;gap:10px;margin:20px auto 0;max-width:880px;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
+.calendar>b{font-size:12px;font-weight:600;color:var(--secondary);padding-bottom:6px}
+.calendar button,.memory-grid article,.annual{border-radius:var(--radius-md);background:var(--raised);border:1px solid var(--line);color:var(--heading);overflow-wrap:anywhere}
+.calendar button{padding:14px 4px;font-weight:600;font-variant-numeric:tabular-nums;background:var(--tint);color:var(--accent);border-color:transparent}
+.calendar button:disabled{background:var(--raised);color:var(--tertiary);opacity:.55;border-color:var(--line)}
+.calendar button:hover:enabled{background:var(--tint-hover);transform:translateY(-1px)}
+.calendar small{display:block;font-size:11px;font-weight:500;color:var(--secondary);margin-top:4px}
+.memory-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));text-align:left;gap:14px}
+.memory-grid article{padding:18px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.memory-card-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:13px}
+.memory-card-head span{font-size:12px;color:var(--secondary);font-variant-numeric:tabular-nums}
+.memory-grid article>.button{align-self:flex-start;margin-top:auto}
+.load-more{display:flex;margin:20px auto 0}
+.annual{max-width:540px;text-align:center;margin:8px auto 0;padding:32px 24px;background:linear-gradient(145deg,color-mix(in srgb,var(--tint) 70%,var(--surface)),var(--surface));line-height:2.1}
+.annual h2{margin:20px 0 12px;font-size:22px}
+.annual p{margin:6px 0;color:var(--text)}
+.annual-actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:24px}
+@media(max-width:600px){
+ .calendar{gap:4px;font-size:12px}
+ .calendar button{padding:10px 2px;border-radius:10px}
+ .calendar small{font-size:10px}
+ .segmented{width:100%}
+ .segmented button{flex:1;padding:8px 10px}
+}
 </style>

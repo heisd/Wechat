@@ -101,36 +101,39 @@ onUnmounted(()=>{
 </template>
 
 <style scoped>
-.font-row{display:flex;align-items:center;gap:4px;margin-top:20px;font-size:14px}
-.font-row b{margin-right:auto}
-.font-row button{background:transparent;border-radius:9px;padding:0 9px;min-height:44px}
-.font-row button[aria-pressed=true]{background:var(--tint,#f0edfb);color:var(--accent,#604aa0);font-weight:700}
+.font-row{display:flex;align-items:center;gap:4px;margin-top:20px;padding:4px;border-radius:var(--radius-md);background:var(--raised);border:1px solid var(--line);font-size:13px}
+.font-row b{margin:0 auto 0 10px;font-size:13px;font-weight:600;color:var(--secondary)}
+.font-row button{background:transparent;color:var(--secondary);border-radius:10px;padding:0 11px;min-height:38px;font-weight:500}
+.font-row button[aria-pressed=true]{background:var(--surface);color:var(--accent);font-weight:650;box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .serif{font-family:var(--serif)}
 .sans{font-family:var(--sans)}
-.font-preview{font:500 17px/1.8 var(--reading);color:var(--text);margin-top:12px;text-align:center}
-@media(max-width:370px){.font-row button{padding:0 6px}}
+.font-preview{font:500 17px/1.75 var(--reading);color:var(--heading);margin-top:12px;padding:12px 14px;border-radius:var(--radius-md);background:var(--raised);border:1px solid var(--line);text-align:center}
+@media(max-width:370px){.font-row button{padding:0 7px;font-size:12px}.font-row b{margin-left:6px;font-size:12px}}
 .theme-picker,.themes button,.theme-heading{display:flex;align-items:center;gap:8px}
-.theme-picker{justify-content:center;min-width:106px;min-height:36px;border-radius:12px;background:var(--tint,#f0edfb);color:var(--accent,#604aa0);font-size:13px}
-dialog{width:min(400px,94vw);padding:0;border:0;border-radius:22px;background:var(--surface,#fff);color:inherit;box-shadow:0 20px 80px #12112838}
-dialog::backdrop{background:#110e2966;backdrop-filter:blur(3px)}
-section{padding:20px}
+.theme-picker{justify-content:center;min-width:102px;min-height:36px;padding:0 12px;border-radius:var(--radius-pill);background:var(--tint);color:var(--accent);font-size:13px;font-weight:600}
+.theme-picker:hover{background:var(--tint-hover)}
+dialog{width:min(410px,94vw);padding:0;border:1px solid var(--glass-border);border-radius:var(--radius-xl);background:var(--glass-strong);backdrop-filter:saturate(180%) blur(26px);-webkit-backdrop-filter:saturate(180%) blur(26px);color:var(--text);box-shadow:var(--shadow-sheet)}
+dialog::backdrop{background:rgba(16,14,28,.42);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+section{padding:22px}
 .theme-heading{justify-content:space-between;margin-bottom:16px}
+.theme-heading h2{font-size:18px;font-weight:700;margin:0}
 .themes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.themes button{position:relative;background:var(--tint);color:var(--accent);font-size:14px;font-weight:600;padding:18px 12px;border-radius:13px}
+.themes button{position:relative;background:var(--tint);color:var(--accent);font-size:14px;font-weight:600;padding:15px 12px;border-radius:var(--radius-md);border:1px solid transparent}
 .themes button[aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor}
-.themes button:hover{transform:translateY(-2px)}
+.themes button:hover{transform:translateY(-1px)}
 .selected{margin-left:auto}
-.swatch{width:21px;height:21px;border-radius:50%;background:linear-gradient(130deg,var(--brand) 55%,var(--companion) 55%)}
-[data-palette=system]{--tint:#edeef4;--accent:#54556f}
-[data-palette=light]{--tint:#f2edfc;--accent:#654ba6}
-[data-palette=dark]{--tint:#232535;--accent:#dfdef7}
-p{font-size:12px;margin:18px 0 0;opacity:.8}
+.swatch{width:20px;height:20px;border-radius:50%;flex-shrink:0;background:linear-gradient(135deg,var(--brand) 52%,var(--companion) 52%);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+[data-palette=system]{--tint:#ebecf2;--accent:#3f4158}
+[data-palette=light]{--tint:#efeafc;--accent:#5840b5}
+[data-palette=dark]{--tint:#222434;--accent:#e5e4fa}
+p{font-size:12px;color:var(--secondary);margin:14px 0 0}
 @media(max-width:760px){
- .theme-picker{min-width:44px;min-height:44px}
+ .theme-picker{min-width:40px;min-height:40px;padding:0}
  .theme-picker span,.theme-picker svg:last-of-type{display:none}
 }
 @media(max-width:370px){
  section{padding:14px}
- .themes button{font-size:13px;gap:5px;padding:15px 7px}
+ .themes{gap:8px}
+ .themes button{font-size:13px;gap:6px;padding:13px 8px}
 }
 </style>

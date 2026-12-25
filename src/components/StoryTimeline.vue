@@ -40,16 +40,19 @@ function save(date:string){
  </section>
 </template>
 <style scoped>
-.stories{margin:20px 0}
-.stories p,.story small,time{font-size:13px;color:#746f88}
-.stories p{margin:8px 0 16px}
-article,form{display:flex;align-items:center;gap:10px}
-article{padding:12px 0;border-top:1px solid #eeeaf5}
-time{color:#7156b6;font-variant-numeric:tabular-nums;min-width:110px}
-.story{background:transparent;flex:1;text-align:left;min-width:0;overflow-wrap:anywhere}
-.story:hover b{color:#7156b6}
-.story small{display:block;margin-top:5px}
+.stories{margin:0 0 var(--space-6)}
+.stories p,.story small,time{font-size:13px;color:var(--secondary)}
+.stories p{margin:4px 0 var(--space-4)}
+article,form{display:flex;align-items:center;gap:12px}
+article{padding:12px 10px;margin:0 -10px;border-top:1px solid var(--line);border-radius:var(--radius-sm);transition:background-color .16s var(--ease)}
+article:hover{background:var(--raised)}
+time{color:var(--accent);font-weight:600;font-variant-numeric:tabular-nums;min-width:104px;flex-shrink:0}
+.story{background:transparent;flex:1;text-align:left;min-width:0;padding:4px 0;overflow-wrap:anywhere}
+.story b{display:block;transition:color .16s var(--ease)}
+.story:hover b{color:var(--accent)}
+.story small{display:block;margin-top:3px}
 form{flex:1;flex-wrap:wrap}
 form input{flex:1;min-width:150px;max-width:100%}
-@media(max-width:600px){article{flex-wrap:wrap}time{width:100%}form input{flex-basis:100%}}
+.stories>.button{margin-top:var(--space-4)}
+@media(max-width:600px){article{flex-wrap:wrap;gap:6px}time{width:100%}form input{flex-basis:100%}}
 </style>
