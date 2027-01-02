@@ -8,7 +8,7 @@ Vue 3 + TypeScript + Vite 前端 / Python FastAPI 后端 / [Neon Auth + PostgreS
 - **网页端直接预览图片并在线播放视频与语音**：支持 `text`、`image`、`video`、`audio`、`file` 五类消息；在「聊天记录」与「回忆相册」中关联本地导出目录后，可直接查看原图、内联播放视频（MP4 / WebM / MOV 等）与语音（WAV / MP3 / M4A / OGG 等），支持演示模式一键体验图片 + 视频 + 语音播放。所有媒体原文件仅留在本机浏览器，不上传云端。
 - **双端导出助手（图片 / 视频 / 语音一键导出）**：
   - **Windows 桌面版（[exporter/](exporter/README.md) · v0.2.0）**：适配电脑微信 4.2.0.53，支持自动查找账号目录、自由勾选媒体类型，提供「一键导出聊天与媒体」和「仅一键导出图片/视频/语音」，语音自动转 WAV，按 `media/{images,videos,voices,files}` 分类导出。
-  - **Android 手机版（[android/](android/README.md) · v0.2.0）**：原生 Kotlin + Material 3 应用（Android 8.0+，免 Root），一键扫描并打包本机微信保存的图片、视频、语音与文件为拾语标准 JSON + ZIP 包，并内置拾语网页工作台支持直接导入与音视频播放。
+  - **Android 手机版（[android/](android/README.md) · v0.2.1）**：原生 Kotlin + Material 3 应用（Android 8.0+，免 Root），支持选择/新建归属用户（含系统通讯录选人与常用用户管理）、按时间与来源目录勾选本机微信图片、视频、语音与文件，一键打包为归属该用户的拾语 JSON + ZIP 包，并内置拾语网页工作台支持直接导入与音视频播放。
 - **账号认证与云端存储**：支持 [Neon Auth（邮箱 + 6 位数字验证码注册/登录 + 找回密码）](neon/README.md) 与 Supabase Auth 双路径；云端采用 PostgreSQL + 行级访问策略（RLS）严格隔离不同账号数据。
 
 ---
@@ -88,7 +88,7 @@ JSON 的 `type` 支持 `text`、`image`、`video`、`audio`、`file`（`voice` �
 | 平台 | 源码目录 | 核心能力 | 环境变量 |
 | --- | --- | --- | --- |
 | **Windows 桌面版** | [exporter/](exporter/README.md) | 自动查找微信目录，一键导出文字 + 图片 / 视频 / 语音（转 WAV）/ 文件 | `VITE_APP_WINDOWS_URL`、`VITE_APP_WINDOWS_VERSION` |
-| **Android 手机版** | [android/](android/README.md) | 免 Root 一键扫描打包本机微信图片 / 视频 / 语音 + 内置拾语网页播放 | `VITE_APP_ANDROID_URL`、`VITE_APP_ANDROID_VERSION` |
+| **Android 手机版** | [android/](android/README.md) | 免 Root 选择归属用户/通讯录选人，按时间与来源勾选或一键打包微信图片 / 视频 / 语音 + 内置拾语网页播放 | `VITE_APP_ANDROID_URL`、`VITE_APP_ANDROID_VERSION` |
 
 ### 自动化构建与发布（GitHub Actions）
 

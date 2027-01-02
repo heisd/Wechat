@@ -10,7 +10,7 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <!-- Tab 1: One-Click Media Exporter -->
+        <!-- Tab 1: One-Click Media Exporter with User Selection -->
         <ScrollView
             android:id="@+id/panelExport"
             android:layout_width="match_parent"
@@ -36,13 +36,14 @@
                     android:layout_marginTop="6dp"
                     android:alpha="0.75"
                     android:lineSpacingExtra="4dp"
-                    android:text="免 Root 自动整理本机微信已保存的图片、视频、语音和文件，生成拾语标准 JSON 与分类媒体包，导入网页即可直接播放与回看。"
+                    android:text="先选择归属用户，再一键整理或勾选对应的微信图片、视频、语音与文件，导入网页即可按用户回看与在线播放。"
                     android:textSize="14sp" />
 
+                <!-- Card 1: Select / Manage Target User -->
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
+                    android:layout_marginTop="16dp"
                     app:cardCornerRadius="18dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="1dp">
@@ -56,7 +57,96 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="选择要导出的媒体类型"
+                            android:text="1. 选择归属用户 / 会话"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:alpha="0.72"
+                            android:lineSpacingExtra="3dp"
+                            android:text="免 Root 下系统限制读取微信好友数据库；可从通讯录选人或输入好友/群名，导出 JSON 与文件名将归属该用户。"
+                            android:textSize="12sp" />
+
+                        <com.google.android.material.textfield.TextInputLayout
+                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:hint="目标用户 / 联系人名称（如：小满）">
+
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/inputUserName"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:imeOptions="actionDone"
+                                android:inputType="textPersonName"
+                                android:maxLength="40"
+                                android:singleLine="true" />
+                        </com.google.android.material.textfield.TextInputLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/buttonPickContact"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="从通讯录选人" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/buttonSaveUser"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="10dp"
+                                android:layout_weight="1"
+                                android:text="保存为常用用户" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:alpha="0.75"
+                            android:text="快速切换常用用户（点选切换，点 × 移除）："
+                            android:textSize="12sp" />
+
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/chipGroupUsers"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            app:singleSelection="true" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- Card 2: Select Media Types, Date Range & Export -->
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    app:cardCornerRadius="18dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="1dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="2. 选择要导出的媒体类型与时间范围"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -99,11 +189,49 @@
                                 android:text="文件" />
                         </com.google.android.material.chip.ChipGroup>
 
+                        <com.google.android.material.chip.ChipGroup
+                            android:id="@+id/chipGroupRange"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipRangeAll"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:checked="true"
+                                android:text="全部时间" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipRange7d"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="近 7 天" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipRange30d"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="近 30 天" />
+
+                            <com.google.android.material.chip.Chip
+                                android:id="@+id/chipRange90d"
+                                style="@style/Widget.Material3.Chip.Filter"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="近 90 天" />
+                        </com.google.android.material.chip.ChipGroup>
+
                         <TextView
                             android:id="@+id/textSourceFolder"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
+                            android:layout_marginTop="10dp"
                             android:alpha="0.8"
                             android:text="来源：本机微信相册与下载目录（WeiXin / WeChat）"
                             android:textSize="13sp" />
@@ -114,13 +242,22 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
-                            android:text="额外选择自定义文件夹（可选）" />
+                            android:text="选择自定义目录 / 微信账号文件夹（可选）" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/buttonScanAndPick"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="48dp"
+                            android:layout_marginTop="10dp"
+                            android:text="扫描并勾选属于该用户的媒体"
+                            app:cornerRadius="24dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/buttonOneClickExport"
                             android:layout_width="match_parent"
                             android:layout_height="52dp"
-                            android:layout_marginTop="12dp"
+                            android:layout_marginTop="10dp"
                             android:text="一键导出图片 / 视频 / 语音"
                             app:cornerRadius="26dp" />
 
@@ -138,7 +275,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:lineSpacingExtra="4dp"
-                            android:text="点击上方按钮，一键扫描并打包本机微信保存的图片、视频与语音。"
+                            android:text="先在上方选择目标用户，再点击扫描勾选或一键导出。"
                             android:textSize="13sp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -147,7 +284,7 @@
                     android:id="@+id/cardResult"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="14dp"
                     android:visibility="gone"
                     app:cardCornerRadius="18dp"
                     app:cardElevation="0dp"
@@ -233,7 +370,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
                     android:lineSpacingExtra="6dp"
-                    android:text="1. 手机端直接一键导出媒体（免 Root）\n在「一键导出」页授权媒体读取后，应用会只读扫描手机本地微信保存的图片、视频、语音与文件（Pictures/WeiXin、Movies/WeiXin、Download/WeiXin 及你手动选择的文件夹），生成拾语 JSON 与分类 media 目录，以及可直接分享的 ZIP 包。\n\n2. 在拾语网页直接播放视频与语音\n切换到「拾语网页」标签，在导入弹窗选择刚生成的 JSON 与媒体文件，即可在聊天记录与回忆相册中直接在线播放视频与语音；所有媒体原文件仅留在本机，不会自动上传。\n\n3. 如何导出完整文字聊天记录？\n由于 Android 系统沙盒严格保护微信加密文字数据库，免 Root 应用无法直接读取微信文字库。请先在手机微信打开「设置 → 通用 → 聊天记录迁移与备份 → 迁移到电脑」，再使用拾语 Windows 桌面版导出助手完成文字与全量媒体的完整导出。"
+                    android:text="1. 选择归属用户并导出媒体（免 Root）\n在「一键导出」页可从系统通讯录选人、手动输入好友/群名，或保存多个常用用户一键切换；随后可直接一键导出，或先点击「扫描并勾选属于该用户的媒体」按时间/来源精准勾选图片、视频、语音与文件，生成归属该用户的拾语 JSON、分类 media 目录与 ZIP 压缩包。\n\n2. 在拾语网页直接播放视频与语音\n切换到「拾语网页」标签，在导入弹窗选择刚生成的 JSON 与媒体文件，即可在聊天记录与回忆相册中按该用户回看、在线播放视频与语音；所有媒体原文件仅留在本机，不会自动上传。\n\n3. 如何自动读取微信好友列表与完整文字记录？\n由于 Android 系统沙盒严格保护微信加密数据库，免 Root 应用无法直接读取微信好友表与文字消息。请先在手机微信打开「设置 → 通用 → 聊天记录迁移与备份 → 迁移到电脑」，再使用拾语 Windows 桌面版导出助手选择微信账号与具体好友，一键导出完整文字与图片/视频/语音。"
                     android:textSize="14sp" />
             </LinearLayout>
         </ScrollView>

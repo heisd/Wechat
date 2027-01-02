@@ -26,7 +26,7 @@ async function copy(platform: AppPlatform|'guide',url: string){
   <div class="download-card-heading"><span class="download-platform-icon"><Monitor v-if="release.platform==='windows'" :size="26"/><Smartphone v-else :size="26"/></span><div><h2>{{release.title}}</h2><p>{{release.platform==='windows'?'一键导出文字、图片、视频、语音（转 WAV）与文件':'免 Root 一键导出微信图片/视频/语音 + 内置拾语网页'}}</p></div><span :class="['release-status',{available:release.url}]">{{release.url?'可下载':release.configured?'下载暂不可用':'暂未发布'}}</span></div>
   <p class="release-version" v-if="release.version">版本 {{release.version}}</p>
   <p v-if="release.platform==='windows'" class="download-compatibility"><strong>Windows 10 / 11（64 位）</strong> · 支持自动查找目录 · 适配电脑微信 4.2.0.53</p>
-  <p v-else class="download-compatibility"><strong>Android 8.0+（免 Root）</strong> · 支持本机微信媒体一键打包与内置网页视频/语音播放</p>
+  <p v-else class="download-compatibility"><strong>Android 8.0+（免 Root）</strong> · 支持选择归属用户、勾选媒体一键打包与内置网页播放</p>
   <template v-if="release.url">
    <div v-if="release.platform==='windows'" class="mobile-download-handoff">
     <p>手机或平板可以直接查看与播放，完整文字导出助手须在 Windows 电脑上运行。</p>
@@ -44,7 +44,7 @@ async function copy(platform: AppPlatform|'guide',url: string){
     <p v-else class="download-qr-caption">扫码获取{{release.platform==='windows'?' Windows 安装包，仅在电脑运行':' Android 安装包（APK）'}}</p>
    </details>
   </template>
-  <div v-else class="download-unreleased"><QrCode :size="46"/><b>{{release.configured?'下载链接暂不可用':'安装包发布后开放下载'}}</b><p>{{release.platform==='windows'?'Windows 导出助手已完成源码升级（v0.2.0），上传安装包并配置 VITE_APP_WINDOWS_URL 后开放直达下载。':'Android 版源码已完成（v0.2.0），通过 GitHub Actions 构建 APK 并配置 VITE_APP_ANDROID_URL 后开放扫码与直达下载。'}}</p><button class="button subtle full" disabled>暂不可下载</button></div>
+  <div v-else class="download-unreleased"><QrCode :size="46"/><b>{{release.configured?'下载链接暂不可用':'安装包发布后开放下载'}}</b><p>{{release.platform==='windows'?'Windows 导出助手已完成源码升级（v0.2.0），上传安装包并配置 VITE_APP_WINDOWS_URL 后开放直达下载。':'Android 版源码已完成（v0.2.1，支持选择归属用户与筛选媒体），通过 GitHub Actions 构建 APK 并配置 VITE_APP_ANDROID_URL 后开放扫码与直达下载。'}}</p><button class="button subtle full" disabled>暂不可下载</button></div>
   <p class="download-device-note">{{release.platform==='windows'?'下载 ZIP 后完整解压，打开 ShiyuExporter.exe；不要单独移动 EXE。':'如在微信内无法下载，请点击右上角用系统浏览器打开链接安装 APK。完整文字记录请配合微信迁移 + Windows 版导出。'}}</p>
  </article></div>
  <p v-if="copyError" class="error" role="alert">{{copyError}}</p>
