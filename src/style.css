@@ -880,7 +880,7 @@ h2 > span {
 
 .media-type-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--space-3);
   margin-top: var(--space-5);
 }
@@ -1485,6 +1485,16 @@ footer {
   max-width: 480px;
   margin-top: var(--space-3);
   border-radius: var(--radius-sm);
+}
+
+.media-video {
+  max-height: 340px;
+  background: #0d0d12;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+}
+
+.media-audio {
+  height: 44px;
 }
 
 .media-details {

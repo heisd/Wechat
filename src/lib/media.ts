@@ -37,10 +37,16 @@ export function findLocalAsset(message: Message, assets: LocalAssets): LocalAsse
  }
  return (path.includes('/') ? index.relative.get(path) : index.names.get(path)) || undefined;
 }
-export function previewKind(asset?: LocalAsset): 'image' | 'audio' | undefined {
- const mime=asset?.file.type;
- if(mime && ['image/jpeg','image/png','image/gif','image/webp','image/avif','image/bmp'].includes(mime))return 'image';
- if(mime?.startsWith('audio/'))return 'audio';
+const IMAGE_EXT = /\.(jpe?g|png|gif|webp|avif|bmp)$/i;
+const VIDEO_EXT = /\.(mp4|m4v|mov|webm|ogv)$/i;
+const AUDIO_EXT = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i;
+export function previewKind(asset?: LocalAsset): 'image' | 'video' | 'audio' | undefined {
+ if (!asset) return undefined;
+ const mime = (asset.file.type || '').toLowerCase();
+ const name = asset.file.name || '';
+ if (['image/jpeg','image/png','image/gif','image/webp','image/avif','image/bmp'].includes(mime) || (!mime && IMAGE_EXT.test(name))) return 'image';
+ if (mime.startsWith('video/') || ((!mime || mime === 'application/octet-stream') && VIDEO_EXT.test(name))) return 'video';
+ if (mime.startsWith('audio/') || ((!mime || mime === 'application/octet-stream') && AUDIO_EXT.test(name))) return 'audio';
  return undefined;
 }
 export function formatBytes(size: number): string {return size<1024?size+' B':size<1024*1024?(size/1024).toFixed(1)+' KB':(size/1024/1024).toFixed(1)+' MB';}
@@ -55,5 +61,6 @@ export function mediaHint(message: Message, linked: boolean): string {
  if (linked) return '';
  if (message.attachment?.path || message.attachment?.name) return '附件未关联，可选择导出时的本地文件或文件夹；消息仍计入统计。';
  if (messageType(message) === 'audio') return '本机没有保存这条语音文件，时长仍会计入统计。';
+ if (messageType(message) === 'video') return '本机没有保存这条视频文件，可在微信中先点播缓存后再重新导出。';
  return '导出时本机没有这个附件。';
 }

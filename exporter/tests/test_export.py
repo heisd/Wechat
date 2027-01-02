@@ -64,9 +64,10 @@ class ExportTest(unittest.TestCase):
         self.assertNotIn('aeskey', call['content'])
         self.assertTrue(call['content'].startswith('[音视频通话]'))
         self.assertIn('通话时长', call['content'])
-        video, _ = normalize_row(row('视频', '<msg><videomsg playlength="3" aeskey="k" length="10"/></msg>'), str, 'wxid_me')
+        video, _ = normalize_row(row('视频', '<msg><videomsg playlength="15" aeskey="k" length="10"/></msg>'), str, 'wxid_me')
         self.assertEqual(video['content'], '[视频]')
-        self.assertEqual(video['type'], 'text')
+        self.assertEqual(video['type'], 'video')
+        self.assertEqual(video['attachment']['duration'], 15.0)
         image, _ = normalize_row(row('图片', 'wxid_friend:\n<msg><img md5="abc" aeskey="k"/></msg>'), str, 'wxid_me')
         self.assertEqual(image['content'], '[图片]')
         self.assertEqual(image['type'], 'image')
@@ -80,14 +81,18 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(system['content'], '[系统消息] 你撤回了一条消息')
 
     def test_unknown_types_are_preserved_as_explicit_summaries(self):
-        video, summary = normalize_row(row('视频','[视频]'),str,'wxid_me')
-        self.assertEqual(video['type'],'text')
-        self.assertIn('视频',video['content'])
+        location, summary = normalize_row(row('位置', '西湖断桥'), str, 'wxid_me')
+        self.assertEqual(location['type'], 'text')
+        self.assertIn('位置', location['content'])
         self.assertTrue(summary)
+        video, video_summary = normalize_row(row('视频', '[视频]'), str, 'wxid_me')
+        self.assertEqual(video['type'], 'video')
+        self.assertEqual(video['content'], '[视频]')
+        self.assertFalse(video_summary)
         with self.assertRaises(ValueError):
-            normalize_row(row(create_time=None),str,'wxid_me')
+            normalize_row(row(create_time=None), str, 'wxid_me')
         with self.assertRaises(ValueError):
-            normalize_row(row(content='🙂'*50001),str,'wxid_me')
+            normalize_row(row(content='🙂' * 50001), str, 'wxid_me')
 
     def test_parts_obey_actual_utf8_file_size_and_roundtrip_every_message(self):
         records = [normalize_row(row(content='相机雨伞'*20,create_time=1793498400+n),str,'wxid_me')[0] for n in range(8)]
@@ -101,16 +106,20 @@ class ExportTest(unittest.TestCase):
                 restored += json.loads((folder/part).read_text(encoding='utf-8'))
             self.assertEqual(restored,records)
 
-    def test_attachment_paths_are_portable_and_duplicate_names_do_not_overwrite(self):
+    def test_attachment_paths_are_portable_categorized_and_never_overwrite(self):
         with tempfile.TemporaryDirectory() as temporary:
             folder=Path(temporary)
             source=folder/'same.txt'
             source.write_text('camera',encoding='utf-8')
-            a,b={'type':'file'},{'type':'file'}
+            clip=folder/'clip.mp4'
+            clip.write_bytes(b'\x00\x00\x00\x18ftypmp42')
+            a,b,v={'type':'file'},{'type':'file'},{'type':'video'}
             attach_file(a,source,folder,1,0,0)
             attach_file(b,source,folder,2,0,0)
+            attach_file(v,clip,folder,3,0,0)
             self.assertNotEqual(a['attachment']['path'],b['attachment']['path'])
-            self.assertEqual(a['attachment']['path'],'media/000001/same.txt')
+            self.assertEqual(a['attachment']['path'],'media/files/000001/same.txt')
+            self.assertEqual(v['attachment']['path'],'media/videos/000003/clip.mp4')
             self.assertEqual((folder/a['attachment']['path']).read_text(),'camera')
             self.assertNotIn('path',{'type':'file'}.get('attachment',{}))
             self.assertEqual(attach_file({'type':'file'},source,folder,3,200*1024*1024,0)[0],0)
@@ -118,22 +127,49 @@ class ExportTest(unittest.TestCase):
         self.assertNotIn('/',safe_name('../unsafe/name.txt'))
         self.assertTrue(safe_name('CON.txt').startswith('_'))
 
-    def test_complete_export_counts_missing_media_and_preserves_shard(self):
+    def test_one_click_media_export_supports_image_video_voice_and_media_only(self):
         class FakeProvider:
             self_id='wxid_me'
             nickname=staticmethod(str)
             def messages(self,user,limit):
-                return [row(),row('图片',local_id=7,shard='message_1.db')]
+                return [
+                    row('文本','文字消息',local_id=1),
+                    row('图片',local_id=2,shard='message_1.db'),
+                    row('视频','<msg><videomsg playlength="8"/></msg>',local_id=3,shard='message_1.db'),
+                    row('语音','<msg><voicemsg voicelength="3000"/></msg>',local_id=4,shard='message_1.db'),
+                ]
             def media(inner,user,message,kind,directory):
                 self.assertEqual(message['shard'],'message_1.db')
-                return None
+                if kind=='image':
+                    p=directory/'photo.jpg'; p.write_bytes(b'\xff\xd8\xff'); return p
+                if kind=='video':
+                    p=directory/'clip.mp4'; p.write_bytes(b'\x00\x00\x00\x18ftypmp42'); return p
+                if kind=='audio':
+                    return None
         with tempfile.TemporaryDirectory() as temporary:
-            folder, report=export_chat(FakeProvider(),'friend','小满',Path(temporary),5000,True,threading.Event(),lambda text:None)
+            folder, report=export_chat(FakeProvider(),'friend','小满',Path(temporary),5000,True,threading.Event(),lambda text:None,media_kinds={'image','video','audio'},media_only=True)
             self.assertEqual(report['status'],'complete')
-            self.assertEqual(report['message_count'],2)
+            self.assertEqual(report['mode'],'media_only')
+            self.assertEqual(report['message_count'],3)
+            self.assertEqual(report['attachment_count'],2)
+            self.assertEqual(report['attachment_counts']['image'],1)
+            self.assertEqual(report['attachment_counts']['video'],1)
             self.assertEqual(len(report['missing_attachments']),1)
-            self.assertEqual(json.loads((folder/report['files'][0]).read_text(encoding='utf-8'))[1]['type'],'image')
+            exported=json.loads((folder/report['files'][0]).read_text(encoding='utf-8'))
+            self.assertEqual([m['type'] for m in exported],['image','video','audio'])
+            self.assertTrue((folder/exported[0]['attachment']['path']).is_file())
+            self.assertTrue((folder/exported[1]['attachment']['path']).is_file())
+            self.assertEqual(exported[1]['attachment']['duration'],8.0)
             self.assertTrue((folder/'导出说明.txt').is_file())
+
+    def test_discover_wechat_accounts_finds_db_storage_directories(self):
+        from provider import discover_wechat_accounts
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary)/'xwechat_files'
+            (root/'wxid_alpha'/'db_storage').mkdir(parents=True)
+            (root/'other_dir').mkdir(parents=True)
+            found=discover_wechat_accounts([root])
+            self.assertEqual(found,[(root/'wxid_alpha').resolve()])
 
     def test_cancelled_export_never_claims_to_be_complete(self):
         class FakeProvider:

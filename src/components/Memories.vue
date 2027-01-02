@@ -36,7 +36,7 @@ const items=computed(()=>props.rows.filter(row=>{
  if(tab.value==='那年今日') return key<today&&key.slice(4)===today.slice(4);
  if(!key.startsWith(selectedMonth.value))return false;
  const media=row.attachment;
- if(messageType(row)==='image')return true;
+ if(messageType(row)==='image'||messageType(row)==='video')return true;
  if(messageType(row)!=='file')return false;
  const mime=findLocalAsset(row,props.assets)?.file.type||media?.mimeType||'';
  return /^(video|image)\//i.test(mime)||/\.(mp4|mov|webm|m4v|png|jpe?g|gif|webp|avif|bmp)$/i.test(media?.path||media?.name||'');
@@ -49,7 +49,7 @@ const summary=computed(()=>{
   year.value+' · 年度回顾',
   '留下了 '+rows.length+' 条消息',
   '在 '+days.length+' 天里聊过天',
-  '分享了 '+rows.filter(m=>messageType(m)==='image').length+' 张图片',
+  '分享了 '+rows.filter(m=>messageType(m)==='image').length+' 张图片、'+rows.filter(m=>messageType(m)==='video').length+' 段视频',
   '发出了 '+rows.filter(m=>messageType(m)==='audio').length+' 条语音',
   '收藏了 '+rows.filter(m=>props.notes.has(m)).length+' 个瞬间',
   '聊得最多的一天',

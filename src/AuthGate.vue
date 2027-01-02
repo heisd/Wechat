@@ -2,12 +2,12 @@
 import {defineAsyncComponent, onBeforeUnmount, ref, shallowRef} from 'vue';
 import type {Session, User} from '@supabase/supabase-js';
 import {ArrowRight, Eye, EyeOff, MessagesSquare} from 'lucide-vue-next';
-import {neonAuth,supabase,recovery,recoveryActive,resetting,verifyRecovery} from './lib/cloud';
+import {neonAuth,supabase,recovery,recoveryActive,resetting,verifyRecovery,usingNeon} from './lib/cloud';
 
 const Workspace=defineAsyncComponent(()=>import('./App.vue'));
 const screens={
  login:{title:'欢迎回到拾语',hint:'登录后继续查看你的聊天与回忆。',action:'登录'},
- signup:{title:'创建拾语账号',hint:'使用邮箱注册，开启你的聊天空间。',action:'注册账号'},
+ signup:{title:'创建拾语账号',hint:usingNeon?'填写邮箱与密码，系统将发送 6 位数字验证码完成注册。':'使用邮箱注册，开启你的聊天空间。',action:'注册并获取验证码'},
  verify:{title:'输入邮箱验证码',hint:'请输入发送到你邮箱的 6 位数字验证码。',action:'验证并登录'},
  forgot:{title:'找回密码',hint:'输入注册邮箱，我们会向该邮箱发送密码重置链接。',action:'发送重置邮件'},
  reset:{title:'设置新密码',hint:'设置至少 8 位的新密码，完成后请重新登录。',action:'保存新密码'},
@@ -266,6 +266,10 @@ async function submitNeon(){
    error.value=failure(result.error);
    return;
   }
+  if(signup&&(result.data as {user?:{emailVerified?:boolean}}|null)?.user?.emailVerified===false){
+   openVerify('验证码已发送至你的邮箱，请输入 6 位数字验证码。');
+   return;
+  }
   if(!signup)switchMode('login');
   await refreshNeon(true);
   if(!user.value&&signup)openVerify('验证码已发送至你的邮箱，请输入 6 位数字验证码。');
@@ -351,13 +355,12 @@ function back(){
    </div>
    <form v-else @submit.prevent="submit">
     <p>{{screens[mode].hint}}</p>
-    <template v-if="mode!=='reset'&&mode!=='verify'">
+    <template v-if="mode!=='reset'">
      <label for="login-email">邮箱</label>
      <input id="login-email" type="email" v-model.trim="email" autocomplete="username" placeholder="you@example.com" :disabled="busy" required/>
     </template>
-    <p v-else-if="mode==='reset'">{{user?.email}}</p>
+    <p v-else>{{user?.email}}</p>
     <template v-if="mode==='verify'">
-     <p class="verify-email">{{email}}</p>
      <label for="verify-otp">6 位验证码</label>
      <input id="verify-otp" class="otp-input" v-model.trim="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="请输入 6 位数字" :disabled="busy" required/>
      <button type="button" class="forgot resend" :disabled="busy" @click="resendOtp">{{resending?'正在发送…':'重新发送验证码'}}</button>
@@ -369,6 +372,7 @@ function back(){
       <button type="button" :aria-label="reveal?'隐藏密码':'显示密码'" @click="reveal=!reveal"><EyeOff v-if="reveal" :size="18"/><Eye v-else :size="18"/></button>
      </div>
      <button v-if="mode==='login'" type="button" class="forgot" :disabled="busy" @click="switchMode('forgot')">忘记密码？</button>
+     <button v-if="mode==='signup'&&usingNeon" type="button" class="forgot enter-verify" :disabled="busy" @click="openVerify('请输入邮箱与收到的 6 位数字验证码。')">已有验证码？去输入验证码</button>
     </template>
     <template v-if="mode==='reset'">
      <label for="confirmation">确认新密码</label>
@@ -376,7 +380,7 @@ function back(){
     </template>
     <p v-if="error" role="alert">{{error}}</p>
     <p v-if="notice" role="status">{{notice}}</p>
-    <button class="submit" :disabled="busy">{{busy?'请稍候…':screens[mode].action}}<ArrowRight :size="18"/></button>
+    <button class="submit" :disabled="busy">{{busy?'请稍候…':(mode==='signup'&&!usingNeon?'注册账号':screens[mode].action)}}<ArrowRight :size="18"/></button>
     <div v-if="mode==='login'" class="switch">还没有账号？<button type="button" :disabled="busy" @click="switchMode('signup')">去注册</button></div>
     <div v-else class="switch"><button type="button" :disabled="busy" @click="back">返回登录</button></div>
    </form>

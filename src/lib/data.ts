@@ -1,15 +1,15 @@
 import {countKeywords} from './segment';
-export type MessageType = 'text' | 'image' | 'audio' | 'file';
+export type MessageType = 'text' | 'image' | 'video' | 'audio' | 'file';
 export type CallOutcome = 'connected' | 'interrupted' | 'answeredElsewhere' | 'rejected' | 'rejectedElsewhere' | 'declined' | 'cancelled' | 'cancelledByOther' | 'missed' | 'unanswered' | 'busy' | 'invite' | 'other';
 export interface CallFact { outcome: CallOutcome; durationSeconds: number | null; roomId?: string; roomType?: 'voice' | 'video'; initiator?: 'me' | 'other' }
 export interface Attachment { name?: string; path?: string; size?: number; mimeType?: string; duration?: number }
 export interface Message { sender: string; timestamp: string; content: string; type?: MessageType; attachment?: Attachment; transcript?: string; extractedText?: string; call?: CallFact }
 export interface Conversation { id: string; name: string; messages: Message[]; created_at?: string }
-export const typeLabels: Record<MessageType, string> = {text:'文字', image:'图片', audio:'语音', file:'文件'};
-const aliases: Record<string, MessageType> = {text:'text', image:'image', audio:'audio', voice:'audio', file:'file', '文字':'text', '图片':'image', '语音':'audio', '音频':'audio', '文件':'file', '1':'text', '3':'image', '34':'audio'};
+export const typeLabels: Record<MessageType, string> = {text:'文字', image:'图片', video:'视频', audio:'语音', file:'文件'};
+const aliases: Record<string, MessageType> = {text:'text', image:'image', video:'video', audio:'audio', voice:'audio', file:'file', '文字':'text', '图片':'image', '视频':'video', '语音':'audio', '音频':'audio', '文件':'file', '1':'text', '3':'image', '34':'audio', '43':'video'};
 export function messageType(message: Message): MessageType {
  if (message.type) return message.type;
- const match = message.content.trim().match(/^\[(图片|语音|音频|文件)\](?:\s.*)?$/);
+ const match = message.content.trim().match(/^\[(图片|视频|语音|音频|文件)\](?:\s.*)?$/);
  return match ? aliases[match[1]!]! : 'text';
 }
 const PROTOCOL_TAGS = 'msg|emoji|img|voicemsg|videomsg|video|voipmsg|voipinvitemsg|appmsg|sysmsg|revokemsg|location|wcpayinfo';
@@ -135,7 +135,7 @@ function isSystemOrCallStatus(text: string): boolean {
 }
 export function messageText(message: Message): string {
  let cleaned = cleanMessageContent(message.content).trim();
- if (messageType(message) !== 'text' && /^\[(图片|语音|音频|文件)\](?:\s.*)?$/.test(cleaned)) cleaned = '';
+ if (messageType(message) !== 'text' && /^\[(图片|视频|语音|音频|文件)\](?:\s.*)?$/.test(cleaned)) cleaned = '';
  else {
   while (STRUCTURAL_LABEL.test(cleaned)) cleaned = cleaned.replace(STRUCTURAL_LABEL, '').trim();
   if (isSystemOrCallStatus(cleaned) || isEmojiStamp(cleaned)) cleaned = '';
@@ -212,7 +212,7 @@ export function parseRecords(text: string, filename: string): Message[] {
   m.content = cleanMessageContent(original);
   if (!m.sender.trim() || m.sender.length > 200 || !m.content.trim() || m.content.length > 100000 || !Number.isFinite(new Date(m.timestamp).getTime())) throw new Error('消息需要有效的发送人、时间和内容；发送人最多 200 字，内容最多 100,000 字符');
   m.timestamp = new Date(m.timestamp).toISOString();
-  if (m.content !== original && (m.type === 'text' || m.type === undefined) && /^\[(图片|语音|音频|文件)\]$/.test(m.content)) m.type = undefined;
+  if (m.content !== original && (m.type === 'text' || m.type === undefined) && /^\[(图片|视频|语音|音频|文件)\]$/.test(m.content)) m.type = undefined;
   m.type=messageType(m);
  }
  return rows.sort((a,b) => new Date(a.timestamp).getTime()-new Date(b.timestamp).getTime());
@@ -432,7 +432,7 @@ export function analyzeCalls(messages: Message[]): CallReport {
 export function analyze(messages: Message[], knownSenders?: Iterable<string>) {
  const visible = messages.filter(message => !isRecallNotice(message));
  const daily = new Map<string, number>(); const people = new Map<string, number>(); const hours = Array(24).fill(0) as number[]; const heat = Array.from({length:7},()=>Array(24).fill(0) as number[]); const keywordTexts: string[] = [];
- const types: Record<MessageType,number>={text:0,image:0,audio:0,file:0}; let audioSeconds=0,characters=0,derivedCharacters=0;
+ const types: Record<MessageType,number>={text:0,image:0,video:0,audio:0,file:0}; let audioSeconds=0,videoSeconds=0,characters=0,derivedCharacters=0;
  const names=participantNames(visible, knownSenders);
  const stripLabels=labelStripper(names);
  for (const m of visible) {
@@ -440,29 +440,30 @@ export function analyze(messages: Message[], knownSenders?: Iterable<string>) {
   daily.set(day,(daily.get(day)||0)+1); people.set(m.sender,(people.get(m.sender)||0)+1); hours[d.getHours()]!++; heat[(d.getDay()+6)%7]![d.getHours()]!++;
   const type=messageType(m);types[type]++;
   if(type==='audio')audioSeconds+=m.attachment?.duration||0;
+  if(type==='video')videoSeconds+=m.attachment?.duration||0;
   const shownText=cleanMessageContent(m.content);const text=keywordText(m, stripLabels);characters+=type==='text'?shownText.length:0;
   derivedCharacters+=(m.transcript?.length||0)+(m.extractedText?.length||0);
   if (text) keywordTexts.push(stripMarkup(text));
  }
  const words = countKeywords(keywordTexts, names, protocolTokens);
- return {total:visible.length, days:daily.size, participants:[...people].sort((a,b)=>b[1]-a[1]),daily:[...daily].sort((a,b)=>a[0].localeCompare(b[0])),hours,heat,words:[...words].sort((a,b)=>b[1]-a[1]).slice(0,18),peak:hours.indexOf(Math.max(...hours)),characters,derivedCharacters,types,audioSeconds};
+ return {total:visible.length, days:daily.size, participants:[...people].sort((a,b)=>b[1]-a[1]),daily:[...daily].sort((a,b)=>a[0].localeCompare(b[0])),hours,heat,words:[...words].sort((a,b)=>b[1]-a[1]).slice(0,18),peak:hours.indexOf(Math.max(...hours)),characters,derivedCharacters,types,audioSeconds,videoSeconds};
 }
 export function demoConversation(): Conversation {
  const messages: Message[]=[]; let seed=38; const rand=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
  const texts=['周末一起去看展吧，听说新展览很好看','今天的晚霞好漂亮，分享给你','咖啡店找到了，下次一起去','工作终于完成了，晚上吃什么','记得好好吃饭，早点休息呀','哈哈哈这个也太有趣了','旅行计划安排好了，一起去看海','谢谢你的陪伴，明天见','分享一首喜欢的音乐','周末骑车去公园，天气刚刚好'];
  for(let day=0;day<90;day++) { const count=18+Math.floor(rand()*65); for(let j=0;j<count;j++){ const d=new Date(2026,8,1+day,Math.floor(8+rand()*16),Math.floor(rand()*60)); messages.push({sender:rand()>.46?'我':'小满',timestamp:d.toISOString(),content:texts[Math.floor(rand()*texts.length)]!}); } }
  for(let i=0;i<messages.length;i+=61){
-  const message=messages[i]!;const type=(['image','audio','file'] as const)[Math.floor(i/61)%3]!;
+  const message=messages[i]!;const type=(['image','video','audio','file'] as const)[Math.floor(i/61)%4]!;
   message.type=type;message.content='['+typeLabels[type]+']';
-  message.attachment=type==='image'?{name:'晚霞.jpg'}:type==='audio'?{name:'周末计划.mp3',duration:3}:{name:'旅行清单.txt'};
+  message.attachment=type==='image'?{name:'晚霞.jpg'}:type==='video'?{name:'日落骑行.mp4',duration:3,mimeType:'video/mp4'}:type==='audio'?{name:'周末计划.mp3',duration:3}:{name:'旅行清单.txt'};
   if(type==='audio')message.transcript='周末一起去公园吧，记得带相机。';
   if(type==='file')message.extractedText='旅行清单：相机、雨伞、充电器。';
  }
- // Keep both previews on the first screen, even after chronological sorting.
+ // Keep image, video and voice previews on the first screen, even after chronological sorting.
  const first=Math.min(...messages.map(row=>Date.parse(row.timestamp)));
- for(const [index,type] of ['image','audio'].entries()){
+ for(const [index,type] of ['image','video','audio'].entries()){
   const sample=messages.find(row=>row.type===type)!;
-  sample.timestamp=new Date(first-2000+index*1000).toISOString();
+  sample.timestamp=new Date(first-3000+index*1000).toISOString();
  }
  messages.push(
   {sender:'我',timestamp:new Date(2026,10,26,19,12).toISOString(),content:'[音视频通话] 通话时长 08:36',

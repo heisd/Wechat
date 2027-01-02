@@ -22,7 +22,7 @@ const {cloudRows,loadRecords,saveRecord,readRecord,deleteRecord,invalidate}=useC
 onUnmounted(invalidate);
 watch(page,()=>invalidate(),{flush:'sync'});
 const pendingAttachments=ref<File[]>([]),assets=ref<LocalAssets>(new Map()),attachmentInput=ref<HTMLInputElement>(),folderInput=ref<HTMLInputElement>();
-const mediaTypes: MessageType[]=['text','image','audio','file'];
+const mediaTypes: MessageType[]=['text','image','video','audio','file'];
 const mediaCount=computed(()=>conversation.value.messages.filter(m=>messageType(m)!=='text').length);
 const matchedCount=computed(()=>conversation.value.messages.filter(m=>messageType(m)!=='text'&&findLocalAsset(m,assets.value)).length);
 const isDemo=computed(()=>conversation.value.id==='demo');
@@ -350,9 +350,9 @@ onUnmounted(clearAssets);
   </div>
   <StoryTimeline :rows="filtered" :notes="notes" :titles="titles" @day="openDates" @rename="renameStory"/>
   <section class="panel media-summary">
-   <div class="panel-heading"><div><h2>每一种分享，都有记录</h2><p>图片、语音和文件均计入消息总数；识别正文单独统计。</p></div></div>
+   <div class="panel-heading"><div><h2>每一种分享，都有记录</h2><p>图片、视频、语音和文件均计入消息总数；关联本地附件后可在网页直接播放视频与语音。</p></div></div>
    <div class="media-type-grid"><button v-for="kind in mediaTypes" :key="kind" @click="navigate('messages');mediaType=kind"><span>{{typeLabels[kind]}}</span><strong>{{stats.types[kind].toLocaleString()}}<small> 条</small></strong></button></div>
-   <p class="media-summary-note">已知语音时长 {{Math.round(stats.audioSeconds)}} 秒 · 转写 / 提取正文 {{stats.derivedCharacters.toLocaleString()}} 字符 · 仅统计导出记录提供的信息</p>
+   <p class="media-summary-note">已知语音时长 {{Math.round(stats.audioSeconds)}} 秒 · 视频时长 {{Math.round(stats.videoSeconds)}} 秒 · 转写 / 提取正文 {{stats.derivedCharacters.toLocaleString()}} 字符 · 仅统计导出记录提供的信息</p>
   </section>
   <div class="chart-grid">
    <section class="panel trend">
@@ -495,7 +495,7 @@ onUnmounted(clearAssets);
   <h2>导入我的聊天</h2>
   <p class="modal-subtitle">先选导出的聊天文件，有媒体需要预览时再选附件。</p>
   <form @submit.prevent="importFile">
-   <p class="import-download-tip">还没导出？<button type="button" @click="openExportGuide">查看 Windows 导出指南 <Download :size="13"/></button></p>
+   <p class="import-download-tip">还没导出？<button type="button" @click="openExportGuide">查看 Windows / Android 导出指南 <Download :size="13"/></button></p>
    <input ref="input" class="hidden" type="file" accept=".json,.txt" @change="selectFile"/>
    <button type="button" class="upload-area" @click="input?.click()"><Upload :size="26"/><b>{{file?.name||'选择已导出的聊天文件'}}</b><span>JSON / TXT · 普通文件最大 5 MB · 最多 50,000 条</span></button>
    <label v-if="!isDemo" class="memory-actions"><input type="checkbox" v-model="append"/>追加到「{{conversation.name}}」并去重（仅限同一对话，仅选新增附件）</label>
@@ -507,12 +507,11 @@ onUnmounted(clearAssets);
    </div>
    <details class="format-help"><summary>查看文件格式和附件限制</summary><p>附件按相对路径或唯一文件名匹配。单个最大 50 MB，总计 200 MB，最多 1,000 个；不自动识字或转写。</p><p>JSON 数组或包含 messages 数组的对象：</p><pre>[{ "sender": "我",
   "timestamp": "2026-11-01T10:30:00+08:00",
-  "content": "周末一起去看展吧" }]</pre><p>多媒体 JSON（type：image / audio / file；voice 也可）：</p><pre>{ "sender": "我",
+  "content": "周末一起去看展吧" }]</pre><p>多媒体 JSON（type：image / video / audio / file；voice 也可）：</p><pre>{ "sender": "我",
   "timestamp": "2026-11-01T10:31:00+08:00",
-  "type": "audio",
-  "attachment": { "name": "招呼.mp3",
-    "path": "media/招呼.mp3", "duration": 12 },
-  "transcript": "这是导出时已有的转写" }</pre><p>图片识字 / 文件正文可放在 extractedText。附件路径为相对路径，不支持网址。TXT 的 [图片]、[语音]、[文件] 占位符也会分类。</p><p>TXT（日期、发送人和冒号）：</p><pre>2026-11-01 10:30:00 我: 周末一起去看展吧
+  "type": "video",
+  "attachment": { "name": "日落.mp4",
+    "path": "media/videos/日落.mp4", "duration": 12 } }</pre><p>图片识字 / 文件正文可放在 extractedText。附件路径为相对路径，不支持网址。TXT 的 [图片]、[视频]、[语音]、[文件] 占位符也会分类。</p><p>TXT（日期、发送人和冒号）：</p><pre>2026-11-01 10:30:00 我: 周末一起去看展吧
 2026-11-01 10:31:00 小满: 好呀！</pre></details>
    <p v-if="error" class="error" role="alert">{{error}}</p>
    <div id="import-privacy" class="import-privacy">

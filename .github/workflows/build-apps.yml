@@ -1,0 +1,70 @@
+name: Build Exporter Apps (Windows & Android)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+      - name: Run Android unit tests and build APK
+        working-directory: android
+        run: |
+          gradle test assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk shiyu-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shiyu-android-apk
+          path: android/shiyu-android.apk
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Windows exporter dependencies
+        shell: pwsh
+        run: |
+          python -m venv exporter/.venv
+          .\exporter\.venv\Scripts\python.exe -m pip install -r exporter/requirements.txt
+      - name: Build and self-test Windows exporter
+        shell: pwsh
+        run: .\exporter\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shiyu-exporter-windows-zip
+          path: exporter/dist/shiyu-exporter-windows.zip
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-android, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            artifacts/shiyu-android-apk/shiyu-android.apk \
+            artifacts/shiyu-exporter-windows-zip/shiyu-exporter-windows.zip \
+            --title "拾语导出助手 ${GITHUB_REF_NAME}" \
+            --notes "包含 Windows 桌面版导出助手（支持文字/图片/视频/语音一键导出）与 Android 手机版导出助手（免 Root 微信媒体一键导出 + 内置拾语网页播放）。"

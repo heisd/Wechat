@@ -81,8 +81,9 @@ def exercise(browser, base):
     otp = page.locator('#verify-otp')
     submit = page.locator('.submit')
 
-    # 1. Sign up -> enter 6-digit OTP verify screen -> wrong code -> resend (429 then ok) -> valid code -> workspace
+    # 1. Sign up screen exposes direct OTP entry, and signup enters 6-digit OTP verify screen
     page.get_by_text('去注册').click()
+    page.locator('.enter-verify').wait_for()
     email.fill(EMAIL)
     password.fill('Example1!')
     submit.click()

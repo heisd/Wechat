@@ -109,7 +109,7 @@ class Message(BaseModel):
     sender: str = Field(min_length=1, max_length=200)
     timestamp: datetime
     content: str = Field(default='', max_length=100000)
-    type: Literal['text', 'image', 'audio', 'file'] = 'text'
+    type: Literal['text', 'image', 'video', 'audio', 'file'] = 'text'
     attachment: Attachment | None = None
     transcript: str | None = Field(default=None, max_length=100000)
     extractedText: str | None = Field(default=None, max_length=100000)
@@ -119,9 +119,9 @@ class Message(BaseModel):
     @classmethod
     def infer_legacy_type(cls, data):
         if isinstance(data, dict) and 'type' not in data and isinstance(data.get('content'), str):
-            match = re.fullmatch(r'\[(图片|语音|音频|文件)\](?:\s.*)?', data['content'].strip())
+            match = re.fullmatch(r'\[(图片|视频|语音|音频|文件)\](?:\s.*)?', data['content'].strip())
             if match:
-                data = {**data, 'type': {'图片':'image', '语音':'audio', '音频':'audio', '文件':'file'}[match[1]]}
+                data = {**data, 'type': {'图片':'image', '视频':'video', '语音':'audio', '音频':'audio', '文件':'file'}[match[1]]}
         return data
 
     @model_validator(mode='after')
@@ -132,7 +132,7 @@ class Message(BaseModel):
         if not self.content.strip():
             if self.type == 'text':
                 raise ValueError('文字消息内容不能为空')
-            self.content = '[' + {'image':'图片', 'audio':'语音', 'file':'文件'}[self.type] + ']'
+            self.content = '[' + {'image':'图片', 'video':'视频', 'audio':'语音', 'file':'文件'}[self.type] + ']'
         return self
 
 class Conversation(BaseModel):

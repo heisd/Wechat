@@ -20,39 +20,41 @@ test('multimedia import preserves metadata and includes transcript/body in searc
  const records=parseRecords(JSON.stringify([
   {...base,content:'周末见'},
   {...base,type:'image',attachment:{name:'晚霞.jpg',path:'media\\晚霞.jpg'},extractedText:'公园'},
+  {...base,type:'video',attachment:{name:'日落.mp4',path:'media/videos/日落.mp4',duration:8,mimeType:'video/mp4'}},
   {...base,type:'voice',attachment:{name:'招呼.mp3',duration:12.5,size:1024},transcript:'公园见'},
   {...base,type:'file',content:'',attachment:{name:'清单.txt'},extractedText:'旅行清单'},
  ]),'chat.json');
- assert.deepEqual(records.map(messageType),['text','image','audio','file']);
+ assert.deepEqual(records.map(messageType),['text','image','video','audio','file']);
  assert.equal(records[1].attachment.path,'media/晚霞.jpg');
- const a=analyze(records);assert.deepEqual(a.types,{text:1,image:1,audio:1,file:1});assert.equal(a.total,4);assert.equal(a.characters,3);assert.equal(a.derivedCharacters,9);assert.equal(a.audioSeconds,12.5);
+ const a=analyze(records);assert.deepEqual(a.types,{text:1,image:1,video:1,audio:1,file:1});assert.equal(a.total,5);assert.equal(a.characters,3);assert.equal(a.derivedCharacters,9);assert.equal(a.audioSeconds,12.5);assert.equal(a.videoSeconds,8);
  assert.equal(a.words.find(w=>w[0]==='公园')[1],2);
- for(const excluded of ['图片','语音','文件','晚霞'])assert.equal(a.words.some(w=>w[0]===excluded),false);
- assert.ok(searchableText(records[2]).includes('公园见'));assert.ok(searchableText(records[3]).includes('清单.txt'));
+ for(const excluded of ['图片','视频','语音','文件','晚霞'])assert.equal(a.words.some(w=>w[0]===excluded),false);
+ assert.ok(searchableText(records[3]).includes('公园见'));assert.ok(searchableText(records[4]).includes('清单.txt'));
 });
 test('legacy TXT placeholders classify messages without classifying ordinary sentences',()=>{
- const records=parseRecords('2026-11-01 10:00:00 我: [图片]\n2026-11-01 10:01:00 我: [语音]\n2026-11-01 10:02:00 我: [文件] 清单.txt\n2026-11-01 10:03:00 我: 我发了一张[图片]','chat.txt');
- assert.deepEqual(records.map(messageType),['image','audio','file','text']);assert.equal(analyze(records).types.image,1);
+ const records=parseRecords('2026-11-01 10:00:00 我: [图片]\n2026-11-01 10:01:00 我: [视频]\n2026-11-01 10:02:00 我: [语音]\n2026-11-01 10:03:00 我: [文件] 清单.txt\n2026-11-01 10:04:00 我: 我发了一张[图片]','chat.txt');
+ assert.deepEqual(records.map(messageType),['image','video','audio','file','text']);assert.equal(analyze(records).types.image,1);assert.equal(analyze(records).types.video,1);
 });
 test('cloud JSON with nullable optional fields remains importable',()=>{
  const [message]=parseRecords(JSON.stringify([{...base,type:'audio',content:'[语音]',attachment:{path:'media/招呼.mp3',name:null,size:null,mimeType:null,duration:2},transcript:null,extractedText:null}]),'cloud.json');
  assert.deepEqual(message.attachment,{path:'media/招呼.mp3',duration:2});
  assert.equal(parseRecords(JSON.stringify([{...base,msgType:3}]),'chat.json')[0].type,'image');
+ assert.equal(parseRecords(JSON.stringify([{...base,msgType:43}]),'chat.json')[0].type,'video');
 });
 test('rejects unsupported types, unsafe paths and invalid multimedia metadata',()=>{
- for(const extra of [{type:'video'},{type:'constructor'},{type:'__proto__'},{attachment:{path:'../secret.txt'}},{attachment:{path:'https://example.com/a.jpg'}},{attachment:{path:'C:\\chat\\a.jpg'}},{attachment:{size:-1}},{attachment:{size:0.1}},{attachment:{duration:'12'}},{attachment:[]},{transcript:{}},{extractedText:'x'.repeat(100001)}])assert.throws(()=>parseRecords(JSON.stringify([{...base,content:'hi',...extra}]),'chat.json'));
+ for(const extra of [{type:'unknown'},{type:'constructor'},{type:'__proto__'},{attachment:{path:'../secret.txt'}},{attachment:{path:'https://example.com/a.jpg'}},{attachment:{path:'C:\\chat\\a.jpg'}},{attachment:{size:-1}},{attachment:{size:0.1}},{attachment:{duration:'12'}},{attachment:[]},{transcript:{}},{extractedText:'x'.repeat(100001)}])assert.throws(()=>parseRecords(JSON.stringify([{...base,content:'hi',...extra}]),'chat.json'));
 });
 function localFile(path,type='text/plain'){
  const file=new File(['fixture'],path.split('/').at(-1),{type});Object.defineProperty(file,'webkitRelativePath',{value:path});return file;
 }
 test('local attachments match exact paths, folder roots and unique names; ambiguous names stay missing',()=>{
- const files=[localFile('export/media/a.jpg','image/jpeg'),localFile('export/media/b.mp3','audio/mpeg'),localFile('export/one/同名.txt'),localFile('export/two/同名.txt'),localFile('export/drawing.svg','image/svg+xml')];
+ const files=[localFile('export/media/a.jpg','image/jpeg'),localFile('export/media/b.mp3','audio/mpeg'),localFile('export/media/c.mp4',''),localFile('export/media/d.wav','application/octet-stream'),localFile('export/one/同名.txt'),localFile('export/two/同名.txt'),localFile('export/drawing.svg','image/svg+xml')];
  const assets=createLocalAssets(files);
  const find=attachment=>findLocalAsset({...base,content:'[文件]',attachment},assets);
  try{
   assert.equal(find({path:'media/a.jpg'}).file,files[0]);assert.equal(find({path:'export/media/a.jpg'}).file,files[0]);assert.equal(find({name:'b.mp3'}).file,files[1]);
   assert.equal(find({name:'同名.txt'}),undefined);assert.equal(find({path:'wrong/a.jpg'}),undefined);assert.equal(find({path:'https://example.com/a.jpg'}),undefined);assert.equal(find({name:'missing.txt'}),undefined);
-  assert.equal(previewKind(find({name:'a.jpg'})),'image');assert.equal(previewKind(find({name:'b.mp3'})),'audio');assert.equal(previewKind(find({name:'drawing.svg'})),undefined);
+  assert.equal(previewKind(find({name:'a.jpg'})),'image');assert.equal(previewKind(find({name:'b.mp3'})),'audio');assert.equal(previewKind(find({name:'c.mp4'})),'video');assert.equal(previewKind(find({name:'d.wav'})),'audio');assert.equal(previewKind(find({name:'drawing.svg'})),undefined);
  }finally{releaseLocalAssets(assets);}
 });
 test('local attachment limits and duplicate paths fail before replacing current selection',()=>{
@@ -88,7 +90,7 @@ test('wechat protocol payloads become placeholders and stay out of the word clou
  assert.equal(records[3].content,'[语音]');
  assert.equal(records[3].type,'audio');
  assert.equal(records[4].content,'[视频]');
- assert.equal(records[4].type,'text');
+ assert.equal(records[4].type,'video');
  assert.equal(records[5].content.includes('<'),false);
  assert.equal(records[5].content.includes('旅行计划'),true);
  assert.equal(records[5].content.includes('一起去看海'),true);
@@ -323,8 +325,9 @@ test('different long sentences can share a phrase across varying contexts',()=>{
 
 test('demo opens on previewable media and includes voice and video calls',()=>{
  const {messages}=demoConversation();
- assert.deepEqual(messages.slice(0,2).map(messageType),['image','audio']);
+ assert.deepEqual(messages.slice(0,3).map(messageType),['image','video','audio']);
  assert.equal(messages[1].attachment.duration,3);
+ assert.equal(messages[2].attachment.duration,3);
  const report=analyzeCalls(messages);
  assert.equal(report.total,2);
  assert.equal(report.voice,1);
@@ -350,7 +353,7 @@ test('timeline favors saved moments and titles, skips repeated, recalled and sys
  assert.deepEqual(stories([],notes,titles),[]);
 });
 
-test('bundled demo files resolve for every media row and contain JPEG and MP3 data',async()=>{
+test('bundled demo files resolve for every media row and contain JPEG, MP4 and MP3 data',async()=>{
  const code=ts.transpileModule(fs.readFileSync(new URL('../src/lib/demoAssets.ts',import.meta.url),'utf8'),compilerOptions).outputText
   .replace("from './media'",'from '+JSON.stringify('data:text/javascript;base64,'+Buffer.from(mediaSource).toString('base64')))
   .replace(/import (\w+) from '\.\.\/assets\/([^']+)';/g,(_,name,path)=>{
@@ -363,10 +366,13 @@ test('bundled demo files resolve for every media row and contain JPEG and MP3 da
   const rows=demoConversation().messages.filter(row=>messageType(row)!=='text');
   for(const row of rows)assert.ok(findLocalAsset(row,assets));
   const image=findLocalAsset(rows.find(row=>row.type==='image'),assets);
+  const video=findLocalAsset(rows.find(row=>row.type==='video'),assets);
   const audio=findLocalAsset(rows.find(row=>row.type==='audio'),assets);
   assert.equal(previewKind(image),'image');
+  assert.equal(previewKind(video),'video');
   assert.equal(previewKind(audio),'audio');
   assert.deepEqual([...new Uint8Array(await image.file.slice(0,2).arrayBuffer())],[255,216]);
+  assert.equal(await video.file.slice(4,8).text(),'ftyp');
   assert.equal(await audio.file.slice(0,3).text(),'ID3');
  }finally{releaseLocalAssets(assets);}
 });

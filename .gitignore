@@ -14,3 +14,8 @@ exporter/build/
 exporter/dist/
 exporter/*.spec
 public/downloads/*.zip
+public/downloads/*.apk
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

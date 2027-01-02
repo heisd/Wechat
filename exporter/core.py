@@ -17,7 +17,8 @@ MAX_MESSAGES = 50000
 MAX_ASSET_BYTES = 50 * 1024 * 1024
 MAX_TOTAL_ASSET_BYTES = 200 * 1024 * 1024
 MAX_ASSETS = 1000
-LABELS = {'image': '[图片]', 'audio': '[语音]', 'file': '[文件]'}
+LABELS = {'image': '[图片]', 'video': '[视频]', 'audio': '[语音]', 'file': '[文件]'}
+MEDIA_SUBDIRS = {'image': 'images', 'video': 'videos', 'audio': 'voices', 'file': 'files'}
 # Tag and attribute names from WeChat message XML. Balanced spans below are the
 # source of truth; this list only rejects a bare <msg> that is not a payload.
 _PROTOCOL_TAGS = ('msg', 'emoji', 'img', 'voicemsg', 'videomsg', 'video', 'voipmsg', 'voipinvitemsg', 'appmsg', 'sysmsg', 'revokemsg', 'location', 'wcpayinfo')
@@ -258,6 +259,14 @@ def xml_metadata(content: str) -> dict:
                 result['duration'] = milliseconds / 1000
         except ValueError:
             pass
+    video = root if root.tag == 'videomsg' else root.find('.//videomsg')
+    if video is not None:
+        try:
+            seconds = float(video.get('playlength', ''))
+            if math.isfinite(seconds) and seconds >= 0:
+                result['video_duration'] = seconds
+        except ValueError:
+            pass
     return result
 
 def normalize_row(row: dict, nickname: Callable[[str], str], self_id: str) -> tuple[dict, bool]:
@@ -266,7 +275,7 @@ def normalize_row(row: dict, nickname: Callable[[str], str], self_id: str) -> tu
     if not isinstance(content, str):
         content = ''
     meta = xml_metadata(content)
-    type_map = {'文本': 'text', '文字': 'text', 'text': 'text', 1: 'text', '图片': 'image', 'image': 'image', 3: 'image', '语音': 'audio', 'audio': 'audio', 34: 'audio', '文件': 'file', 'file': 'file'}
+    type_map = {'文本': 'text', '文字': 'text', 'text': 'text', 1: 'text', '图片': 'image', 'image': 'image', 3: 'image', '视频': 'video', 'video': 'video', 43: 'video', '语音': 'audio', 'audio': 'audio', 34: 'audio', '文件': 'file', 'file': 'file'}
     kind = type_map.get(raw_type)
     if raw_type in ('文件/链接/卡片', 49, (6 << 32) | 49):
         kind = 'file' if meta.get('subtype') == '6' or raw_type == (6 << 32) | 49 else None
@@ -294,10 +303,12 @@ def normalize_row(row: dict, nickname: Callable[[str], str], self_id: str) -> tu
             message['attachment']['name'] = safe_name(meta['title'])
         if kind == 'audio' and 'duration' in meta:
             message['attachment']['duration'] = meta['duration']
+        if kind == 'video' and 'video_duration' in meta:
+            message['attachment']['duration'] = meta['video_duration']
     return message, summary
 
 def attach_file(message: dict, source: Path, destination: Path, index: int, used_bytes: int, count: int) -> tuple[int, str | None]:
-    """Copy only the requested media file; output paths always refer to this export."""
+    """Copy only the requested media file into a categorized media subdirectory."""
     if not source.is_file():
         return 0, '本地附件缺失'
     size = source.stat().st_size
@@ -306,7 +317,8 @@ def attach_file(message: dict, source: Path, destination: Path, index: int, used
     if used_bytes + size > MAX_TOTAL_ASSET_BYTES or count >= MAX_ASSETS:
         return 0, '达到附件总量上限，未打包'
     filename = safe_name(source.name)
-    relative = Path('media') / f'{index:06d}' / filename
+    category = MEDIA_SUBDIRS.get(message.get('type', ''), 'files')
+    relative = Path('media') / category / f'{index:06d}' / filename
     target = destination / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     with source.open('rb') as incoming, target.open('xb') as outgoing:

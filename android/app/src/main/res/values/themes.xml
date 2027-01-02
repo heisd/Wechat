@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Shiyu" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#6D55CF</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#3D9B84</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+</resources>

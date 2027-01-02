@@ -11,6 +11,31 @@ from reader_modules import load_reader_modules
 DEPENDENCY_VERSION = '1.3.0.3'
 TARGET_WECHAT_VERSION = '4.2.0.53'
 
+def discover_wechat_accounts(search_roots: list[Path] | None = None) -> list[Path]:
+    """Find local WeChat 4.x account directories containing db_storage (read-only)."""
+    if search_roots is None:
+        home = Path.home()
+        search_roots = [
+            home / 'Documents' / 'xwechat_files',
+            home / 'Documents' / 'WeChat Files',
+        ]
+    found: list[Path] = []
+    seen: set[Path] = set()
+    for root in search_roots:
+        if not root.is_dir():
+            continue
+        try:
+            for child in sorted(root.iterdir()):
+                if child.is_dir() and (child / 'db_storage').is_dir():
+                    resolved = child.resolve()
+                    if resolved not in seen:
+                        seen.add(resolved)
+                        found.append(resolved)
+        except OSError:
+            continue
+    return found
+
+
 class WeChatProvider:
     def __init__(self):
         self.db = None
@@ -79,6 +104,11 @@ class WeChatProvider:
         try:
             if kind == 'image':
                 return loader.download_image(user, row['local_id'], tier='best', **kwargs)
+            if kind == 'video':
+                downloader = getattr(loader, 'download_video', None)
+                if callable(downloader):
+                    return downloader(user, row['local_id'], **kwargs)
+                return None
             if kind == 'audio':
                 return loader.download_voice(user, row['local_id'], to_wav=True, **kwargs)
             if kind == 'file':
