@@ -52,7 +52,7 @@ jobs:
           path: exporter/dist/shiyu-exporter-windows.zip
 
   publish-release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
@@ -63,8 +63,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then TAG="v0.2.0"; fi
+          gh release create "${TAG}" \
             artifacts/shiyu-android-apk/shiyu-android.apk \
             artifacts/shiyu-exporter-windows-zip/shiyu-exporter-windows.zip \
-            --title "拾语导出助手 ${GITHUB_REF_NAME}" \
+            --title "拾语导出助手 ${TAG}" \
             --notes "包含 Windows 桌面版导出助手（支持文字/图片/视频/语音一键导出）与 Android 手机版导出助手（免 Root 微信媒体一键导出 + 内置拾语网页播放）。"
