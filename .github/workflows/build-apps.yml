@@ -30,7 +30,6 @@ jobs:
         with:
           name: shiyu-android-apk
           path: android/shiyu-android.apk
-
   build-windows:
     runs-on: windows-latest
     steps:
@@ -50,7 +49,6 @@ jobs:
         with:
           name: shiyu-exporter-windows-zip
           path: exporter/dist/shiyu-exporter-windows.zip
-
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [build-android, build-windows]
@@ -60,15 +58,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Publish GitHub Release
+      - name: Publish release assets with RELEASE_TOKEN
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="v0.2.1"
+          fi
           TARGET=""
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then TAG="v0.2.0"; TARGET="--target 0522fb2a21c92fed23446b1dcbf0ecea0af0764a"; fi
-          gh release create "${TAG}" ${TARGET} \
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET="--target c66fb2e9a9d187ea7764745ee3bb0444e3071897"
+          fi
+          gh release create "$TAG" $TARGET \
+            --title "拾语导出助手 v0.2.1" \
+            --notes "Windows 导出器：Windows 版导出助手（shiyu-exporter-windows.zip）。Android 应用：Android 导出助手 v0.2.1（shiyu-android.apk），新增目标用户选择、联系人选择器与媒体清单。" \
             artifacts/shiyu-android-apk/shiyu-android.apk \
-            artifacts/shiyu-exporter-windows-zip/shiyu-exporter-windows.zip \
-            --title "拾语导出助手 ${TAG}" \
-            --notes "包含 Windows 桌面版导出助手（支持文字/图片/视频/语音一键导出）与 Android 手机版导出助手（免 Root 微信媒体一键导出 + 内置拾语网页播放）。"
+            artifacts/shiyu-exporter-windows-zip/shiyu-exporter-windows.zip
