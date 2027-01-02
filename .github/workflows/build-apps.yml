@@ -66,7 +66,7 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           TARGET=""
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then TAG="v0.2.0"; TARGET="--target 0522fb2"; fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then TAG="v0.2.0"; TARGET="--target 0522fb2a21c92fed23446b1dcbf0ecea0af0764a"; fi
           gh release create "${TAG}" ${TARGET} \
             artifacts/shiyu-android-apk/shiyu-android.apk \
             artifacts/shiyu-exporter-windows-zip/shiyu-exporter-windows.zip \
