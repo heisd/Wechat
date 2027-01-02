@@ -56,6 +56,7 @@ jobs:
     needs: [build-android, build-windows]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -64,8 +65,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then TAG="v0.2.0"; fi
-          gh release create "${TAG}" \
+          TARGET=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then TAG="v0.2.0"; TARGET="--target 0522fb2"; fi
+          gh release create "${TAG}" ${TARGET} \
             artifacts/shiyu-android-apk/shiyu-android.apk \
             artifacts/shiyu-exporter-windows-zip/shiyu-exporter-windows.zip \
             --title "拾语导出助手 ${TAG}" \
